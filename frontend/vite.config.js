@@ -21,7 +21,7 @@ export default defineConfig(({ command, mode }) => {
     ? "/api"
     : build
       ? publicApi(env.VITE_API_BASE_URL)
-      : env.VITE_API_BASE_URL || "http://127.0.0.1:18080/api";
+      : env.VITE_API_BASE_URL || "http://127.0.0.1:8080/api";
   return {
     plugins: [react(), tailwindcss(), build && policy(api, local)],
     define: { "import.meta.env.VITE_API_BASE_URL": JSON.stringify(api) },

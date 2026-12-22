@@ -38,7 +38,7 @@ Copy the example environment files and fill in your own secrets (never commit re
   - Optional image storage: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Frontend:** copy `frontend/.env.example` → `frontend/.env`
   - `VITE_USE_MOCK_API=false`
-  - `VITE_API_BASE_URL=http://127.0.0.1:18080/api` (or your backend `/api` URL)
+  - `VITE_API_BASE_URL=http://127.0.0.1:8080/api` (or your backend `/api` URL)
 
 ### 2. Start Backend & MySQL
 
