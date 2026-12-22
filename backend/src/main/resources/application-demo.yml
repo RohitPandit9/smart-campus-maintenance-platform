@@ -1,0 +1,31 @@
+server:
+  address: 127.0.0.1
+spring:
+  datasource:
+    url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3306}/campuscare?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    hikari:
+      maximum-pool-size: 5
+  flyway:
+    user: ${DB_MIGRATION_USERNAME}
+    password: ${DB_MIGRATION_PASSWORD}
+  ai:
+    model:
+      chat: ollama
+      decision: ollama
+      embedding: ollama
+management:
+  server:
+    port: -1
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+campuscare:
+  ai:
+    enabled: ${AI_ENABLED:true}
+    duplicates:
+      semantic-threshold: ${AI_DUPLICATE_SEMANTIC_THRESHOLD:0.778}
+      strong-threshold: ${AI_DUPLICATE_STRONG_THRESHOLD:0.90}
+  storage:
+    directory: ${CAMPUS_UPLOAD_DIR:${user.home}/CampusCare/uploads}

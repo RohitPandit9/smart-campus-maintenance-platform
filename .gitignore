@@ -1,0 +1,8 @@
+**/.env
+**/.env.*
+!**/.env.example
+**/.maven-cache/
+**/.maven-repository/
+**/*.log
+*.sql.gz
+*.dump
