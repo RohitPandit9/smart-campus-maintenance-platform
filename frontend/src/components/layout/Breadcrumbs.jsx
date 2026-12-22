@@ -18,9 +18,12 @@ const LABELS = {
   settings: "Settings",
 };
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Auto-generated breadcrumb trail from the current path. */
 export default function Breadcrumbs() {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const parts = pathname.split("/").filter(Boolean);
   if (parts.length === 0) return null;
 
@@ -35,7 +38,16 @@ export default function Breadcrumbs() {
         {parts.map((part, i) => {
           href += `/${part}`;
           const isLast = i === parts.length - 1;
-          const label = LABELS[part] || (part.startsWith("CMP") ? part : part);
+          const prev = parts[i - 1];
+          const label =
+            LABELS[part] ||
+            (part.startsWith("CMP")
+              ? part
+              : prev === "departments"
+                ? state?.departmentName || "Department Details"
+                : UUID_PATTERN.test(part)
+                  ? "Details"
+                  : part);
           return (
             <li key={href} className="flex min-w-0 items-center gap-1">
               <ChevronRight className="h-3 w-3 shrink-0 text-line" aria-hidden="true" />

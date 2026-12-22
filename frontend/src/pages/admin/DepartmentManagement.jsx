@@ -3,6 +3,13 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import DepartmentDetails from "./DepartmentDetails.jsx";
 import {
   Building2,
+  Layers3,
+  Clock3,
+  CircleCheck,
+  CircleMinus,
+  LayoutGrid,
+  List,
+  EllipsisVertical,
   ClipboardList,
   Pencil,
   Plus,
@@ -14,7 +21,7 @@ import adminApi from "../../services/api/adminApi";
 import useAsync from "../../hooks/useAsync";
 import PageHeader from "../../components/ui/PageHeader.jsx";
 import Button from "../../components/ui/Button.jsx";
-import Card, { CardBody } from "../../components/ui/Card.jsx";
+import Card from "../../components/ui/Card.jsx";
 import { Badge } from "../../components/ui/Badge.jsx";
 import {
   FormField,
@@ -26,7 +33,7 @@ import { SkeletonList } from "../../components/ui/Skeleton.jsx";
 import Modal from "../../components/ui/Modal.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
 import EmptyState from "../../components/ui/EmptyState.jsx";
-import { formatDate } from "../../utils/date";
+import StatCard from "../../components/ui/StatCard.jsx";
 
 export default function DepartmentManagement() {
   const { id } = useParams();
@@ -37,6 +44,9 @@ function DepartmentScreen({ id }) {
   const [params, setParams] = useSearchParams();
   const query = params.get("q") || "";
   const statusFilter = params.get("status") || "ALL";
+  const list = params.get("view") === "list";
+  const descending = params.get("sort") === "desc";
+  const [actionId, setActionId] = useState(null);
   function filter(key, value) {
     const next = new URLSearchParams(params);
     if (!value || (key === "status" && value === "ALL")) next.delete(key);
@@ -73,16 +83,26 @@ function DepartmentScreen({ id }) {
     };
   }, [reload]);
 
+  const selected = departments?.find((d) => d.id === actionId);
+  const activeCount = departments?.filter((d) => d.active).length ?? 0;
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return (departments || []).filter((department) => {
-      if (normalized && !department.name.toLowerCase().includes(normalized))
-        return false;
-      if (statusFilter === "ACTIVE" && !department.active) return false;
-      if (statusFilter === "INACTIVE" && department.active) return false;
-      return true;
-    });
-  }, [departments, query, statusFilter]);
+    return (departments || [])
+      .filter((department) => {
+        if (normalized && !department.name.toLowerCase().includes(normalized))
+          return false;
+        if (statusFilter === "ACTIVE" && !department.active) return false;
+        if (statusFilter === "INACTIVE" && department.active) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          a.name.localeCompare(b.name, "en", {
+            numeric: true,
+            sensitivity: "base",
+          }) * (descending ? -1 : 1),
+      );
+  }, [departments, query, statusFilter, descending]);
 
   function openAdd() {
     setEditing(null);
@@ -175,8 +195,27 @@ function DepartmentScreen({ id }) {
             }
           />
 
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-            <div className="relative">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard
+              icon={Building2}
+              label="Total departments"
+              value={departments?.length ?? 0}
+            />
+            <StatCard
+              icon={CircleCheck}
+              label="Active"
+              tone="green"
+              value={activeCount}
+            />
+            <StatCard
+              icon={CircleMinus}
+              label="Inactive"
+              tone="slate"
+              value={(departments?.length ?? 0) - activeCount}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 [&>select]:w-auto [&>select]:max-w-full">
+            <div className="relative min-w-0 grow basis-56">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft/50" />
               <TextInput
                 value={query}
@@ -195,6 +234,42 @@ function DepartmentScreen({ id }) {
               <option value="ACTIVE">Active</option>
               <option value="INACTIVE">Inactive</option>
             </Select>
+            <Select
+              aria-label="Sort departments"
+              value={descending ? "desc" : ""}
+              onChange={(e) => filter("sort", e.target.value)}
+            >
+              <option value="">Name A–Z</option>
+              <option value="desc">Name Z–A</option>
+            </Select>
+            <div className="flex rounded-lg border border-line bg-white p-1">
+              {[LayoutGrid, List].map((Icon, i) => (
+                <Button
+                  key={i}
+                  size="sm"
+                  variant={list === Boolean(i) ? "primary" : "ghost"}
+                  aria-pressed={list === Boolean(i)}
+                  aria-label={i ? "List view" : "Grid view"}
+                  onClick={() => filter("view", i ? "list" : "")}
+                >
+                  <Icon size={16} />
+                </Button>
+              ))}
+            </div>
+            {(query || statusFilter !== "ALL") && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const next = new URLSearchParams(params);
+                  next.delete("q");
+                  next.delete("status");
+                  setParams(next, { replace: true });
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
           </div>
 
           {filtered.length === 0 ? (
@@ -212,94 +287,157 @@ function DepartmentScreen({ id }) {
               }
             />
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {filtered.map((department) => (
+            <div
+              className={
+                list
+                  ? "space-y-3"
+                  : "grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
+              }
+            >
+              {filtered.map((d) => (
                 <Card
-                  key={department.id}
-                  className="relative transition hover:border-teal hover:shadow-md"
+                  key={d.id}
+                  className={
+                    "relative flex min-w-0 gap-4 p-4 transition hover:border-teal/40 hover:shadow-md " +
+                    (list ? "flex-col xl:flex-row xl:items-center" : "flex-col")
+                  }
                 >
-                  <CardBody>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-soft text-teal">
-                          <Building2 className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold text-ink">
-                              {department.name}
-                            </h3>
-                            <Badge
-                              className={
-                                department.active
-                                  ? "border-green-200 bg-green-50 text-green-700"
-                                  : "border-slate-200 bg-slate-100 text-slate-600"
-                              }
-                            >
-                              {department.active ? "ACTIVE" : "INACTIVE"}
-                            </Badge>
-                          </div>
-                          <p className="mt-1 text-xs text-ink-soft">
-                            {department.description ||
-                              "No description provided."}
-                          </p>
-                        </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start gap-3">
+                      <Building2
+                        size={36}
+                        className="shrink-0 rounded-lg bg-teal-soft p-2 text-teal"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="mb-1 line-clamp-2 text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+                          {d.name}
+                        </h3>
+                        <Badge
+                          className={
+                            d.active
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-slate-200 bg-slate-100 text-slate-600"
+                          }
+                        >
+                          {d.active ? "Active" : "Inactive"}
+                        </Badge>
                       </div>
                       <Button
+                        className="relative z-10"
                         variant="ghost"
-                        className="relative z-10"
                         size="sm"
-                        onClick={() => openEdit(department)}
-                        aria-label={`Edit ${department.name}`}
+                        aria-label={"Actions for " + d.name}
+                        aria-haspopup="dialog"
+                        onClick={() => setActionId(d.id)}
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <EllipsisVertical size={17} />
                       </Button>
                     </div>
-
-                    <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line/60 pt-3 text-xs text-ink-soft">
-                      <div className="flex items-center gap-2">
-                        <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                        {department.staffCount} active staff
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <ClipboardList
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
-                        {department.complaintCount} complaints
-                      </div>
-                      <p>Mapped categories: {department.categoryCount}</p>
-                      <p>Active categories: {department.activeCategoryCount}</p>
-                      <p>Open complaints: {department.openComplaintCount}</p>
-                      <p>Created: {formatDate(department.createdAt)}</p>
-                      <p>Updated: {formatDate(department.updatedAt)}</p>
+                    <p className="mt-3 line-clamp-2 text-sm text-ink-soft [overflow-wrap:anywhere]">
+                      {d.description || "No description provided."}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-ink-soft">
+                    <div className="flex items-center gap-1.5">
+                      <Users size={14} className="shrink-0 text-teal" />
+                      {d.staffCount} active staff
                     </div>
-
-                    <div className="mt-4 flex items-center justify-between">
-                      <Link
-                        to={
-                          "/admin/departments/" +
-                          encodeURIComponent(department.id)
+                    <div className="flex items-center gap-1.5">
+                      <Layers3 size={14} className="shrink-0 text-teal" />
+                      {d.categoryCount}{" "}
+                      {d.categoryCount === 1 ? "category" : "categories"}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <ClipboardList size={14} className="shrink-0 text-teal" />
+                      {d.complaintCount}{" "}
+                      {d.complaintCount === 1 ? "complaint" : "complaints"}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Clock3
+                        size={14}
+                        className={
+                          d.openComplaintCount
+                            ? "shrink-0 text-amber-600"
+                            : "shrink-0"
                         }
-                        state={{ listSearch: params.toString() }}
-                        aria-label={"View details for " + department.name}
-                        className="text-xs font-semibold text-teal after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2"
-                      >
-                        View details &rarr;
-                      </Link>
-                      <Button
-                        className="relative z-10"
-                        variant={department.active ? "danger" : "secondary"}
-                        size="sm"
-                        onClick={() => setToggleTarget(department)}
-                      >
-                        {department.active ? "Deactivate" : "Activate"}
-                      </Button>
+                      />
+                      {d.openComplaintCount} open
                     </div>
-                  </CardBody>
+                  </div>
+                  <div
+                    className={
+                      "flex items-center justify-between gap-3 border-t border-line pt-3 " +
+                      (list ? "xl:border-0 xl:pt-0" : "")
+                    }
+                  >
+                    <Link
+                      to={"/admin/departments/" + encodeURIComponent(d.id)}
+                      state={{
+                        listSearch: params.toString(),
+                        departmentName: d.name,
+                      }}
+                      aria-label={"View details for " + d.name}
+                      className="text-sm font-semibold text-teal after:absolute after:inset-0 after:rounded-xl hover:underline focus-visible:after:ring-2"
+                    >
+                        View details →
+                    </Link>
+                    <Button
+                      variant="ghost"
+                      className="relative z-10"
+                      size="sm"
+                      aria-label={"Edit " + d.name}
+                      onClick={() => openEdit(d)}
+                    >
+                      <Pencil size={14} />
+                      Edit
+                    </Button>
+                  </div>
                 </Card>
               ))}
             </div>
+          )}
+          {selected && (
+            <Modal
+              open
+              size="sm"
+              onClose={() => setActionId(null)}
+              title="Department actions"
+            >
+              <div className="flex flex-col gap-3 text-sm text-ink">
+                <strong className="[overflow-wrap:anywhere]">
+                  {selected.name}
+                </strong>
+                <Link
+                  className="rounded-lg border border-line p-2 text-center font-medium text-teal hover:bg-cream"
+                  to={"/admin/departments/" + encodeURIComponent(selected.id)}
+                  state={{
+                    listSearch: params.toString(),
+                    departmentName: selected.name,
+                  }}
+                >
+                  View details
+                </Link>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setActionId(null);
+                    openEdit(selected);
+                  }}
+                >
+                  Edit department
+                </Button>
+                <Button
+                  variant="ghost"
+                  className={selected.active ? "text-red-600" : ""}
+                  onClick={() => {
+                    setActionId(null);
+                    setToggleTarget(selected);
+                  }}
+                >
+                  {selected.active ? "Deactivate" : "Activate"}
+                </Button>
+              </div>
+            </Modal>
           )}
         </>
       )}

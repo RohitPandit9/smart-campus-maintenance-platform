@@ -1,7 +1,7 @@
 import useImageRead, { IMAGE_ACCEPT } from "../../hooks/useImageRead";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Sparkles, Upload, X, MapPin } from "lucide-react";
+import { Sparkles, Upload, X } from "lucide-react";
 import toast from "react-hot-toast";
 import complaintApi from "../../services/api/complaintApi";
 import adminApi from "../../services/api/adminApi";
@@ -18,7 +18,46 @@ import {
 } from "../../components/ui/FormField.jsx";
 import { PriorityBadge } from "../../components/ui/Badge.jsx";
 
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
+import { PRIORITY_COLORS, PRIORITY_LABELS } from "../../constants";
+
+const TITLE_MAX = 180;
 const DESCRIPTION_MAX = 1200;
+
+function Section({ number, title, children }) {
+  return (
+    <Card className="min-w-0">
+      <CardBody className="space-y-4">
+        <h2 className="flex items-center gap-3 border-b border-line pb-3 text-base font-semibold text-ink">
+          <span className="rounded-lg bg-teal-soft px-2 py-1 text-xs font-semibold text-teal">
+            {number}
+          </span>
+          {title}
+        </h2>
+        {children}
+      </CardBody>
+    </Card>
+  );
+}
+
+function focusError(errors) {
+  const ids = {
+    title: "title",
+    description: "description",
+    categoryId: "category",
+    buildingId: "building",
+    floor: "location-floor",
+    locationId: "location",
+  };
+  const key = Object.keys(ids).find((name) => errors[name]);
+  if (!key) return;
+  const field = document.getElementById(ids[key]);
+  if (!field) return;
+  const target = field.disabled ? field.closest("div") : field;
+  if (field.disabled) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "center", behavior: "instant" });
+}
 
 export default function ReportIssue() {
   const navigate = useNavigate();
@@ -33,8 +72,19 @@ export default function ReportIssue() {
     image: null,
   });
   const [errors, setErrors] = useState({});
+  const shouldFocusError = useRef(false);
+  useLayoutEffect(() => {
+    if (shouldFocusError.current) {
+      shouldFocusError.current = false;
+      focusError(errors);
+    }
+  }, [errors]);
   const [loading, setLoading] = useState(false);
-  const [imagePreview, setImagePreview] = useState(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const dirty = Object.entries(form).some(([key, value]) =>
+    key === "priority" ? value !== "MEDIUM" : Boolean(value),
+  );
 
   const {
     data: buildings,
@@ -123,6 +173,7 @@ export default function ReportIssue() {
     const { title, description } = validate();
     setErrors((prev) => ({ ...prev, title, description }));
     if (title || description) {
+      shouldFocusError.current = true;
       setAnalysisError("Enter a title and description before analyzing.");
       return;
     }
@@ -186,19 +237,16 @@ export default function ReportIssue() {
   }
 
   const imageRead = useImageRead();
-  function handleImageChange(event) {
-    imageRead.read(
-      event,
-      (data) => {
-        setImagePreview(data);
-        setField("image", data);
-      },
+  function attachImage(files) {
+    if (loading || imageRead.reading) return;
+    imageRead.readFiles(
+      files,
+      (data) => setField("image", data),
       (message) => toast.error(message),
     );
   }
 
   function removeImage() {
-    setImagePreview(null);
     setField("image", null);
   }
 
@@ -217,10 +265,13 @@ export default function ReportIssue() {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (imageRead.reading) return;
+    if (loading || imageRead.reading) return;
     const errs = validate();
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (Object.keys(errs).length > 0) {
+      shouldFocusError.current = true;
+      return;
+    }
 
     cancelAnalysis();
     setLoading(true);
@@ -249,297 +300,311 @@ export default function ReportIssue() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Report New Issue"
-        description="Describe the campus maintenance problem and our AI will help triage it."
+        description="Describe the issue and where it happened. You can ask AI for suggestions before submitting."
       />
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Form */}
-        <div className="lg:col-span-2">
-          <Card>
-            <CardBody>
-              <form onSubmit={handleSubmit} noValidate className="space-y-5">
-                <FormField
-                  label="Complaint Title"
-                  htmlFor="title"
-                  required
-                  error={errors.title}
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,32%)]"
+      >
+        <fieldset disabled={loading} className="min-w-0 space-y-5">
+          <Section number="01" title="Issue Details">
+            <FormField
+              label="Complaint Title"
+              htmlFor="title"
+              required
+              error={errors.title}
+              helper={form.title.length + "/" + TITLE_MAX + " characters"}
+            >
+              <TextInput
+                id="title"
+                value={form.title}
+                onChange={(e) => setField("title", e.target.value)}
+                placeholder="e.g. Broken ceiling fan in Room 204"
+                error={errors.title}
+                maxLength={TITLE_MAX}
+              />
+            </FormField>
+            <FormField
+              label="Detailed Description"
+              htmlFor="description"
+              required
+              error={errors.description}
+              helper={`${form.description.length}/${DESCRIPTION_MAX} characters`}
+            >
+              <TextArea
+                id="description"
+                value={form.description}
+                onChange={(e) => setField("description", e.target.value)}
+                placeholder="Describe the issue in detail — what is broken, where exactly, how it affects you..."
+                error={errors.description}
+                maxLength={DESCRIPTION_MAX}
+                rows={5}
+              />
+            </FormField>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                label="Category"
+                htmlFor="category"
+                required
+                error={errors.categoryId}
+                helper={
+                  selectedCategory
+                    ? `Responsible department: ${selectedCategory.departmentName}`
+                    : undefined
+                }
+              >
+                <Select
+                  id="category"
+                  value={form.categoryId}
+                  onChange={(e) => setField("categoryId", e.target.value)}
+                  error={errors.categoryId}
+                  disabled={categoriesLoading || Boolean(categoriesError)}
                 >
-                  <TextInput
-                    id="title"
-                    value={form.title}
-                    onChange={(e) => setField("title", e.target.value)}
-                    placeholder="e.g. Broken ceiling fan in Room 204"
-                    error={errors.title}
-                    maxLength={180}
-                  />
-                </FormField>
-
-                <FormField
-                  label="Detailed Description"
-                  htmlFor="description"
-                  required
-                  error={errors.description}
-                  helper={`${form.description.length}/${DESCRIPTION_MAX} characters`}
-                >
-                  <TextArea
-                    id="description"
-                    value={form.description}
-                    onChange={(e) => setField("description", e.target.value)}
-                    placeholder="Describe the issue in detail — what is broken, where exactly, how it affects you..."
-                    error={errors.description}
-                    maxLength={DESCRIPTION_MAX}
-                    rows={5}
-                  />
-                </FormField>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <FormField
-                    label="Category"
-                    htmlFor="category"
-                    required
-                    error={errors.categoryId}
-                    helper={
-                      selectedCategory
-                        ? `Responsible department: ${selectedCategory.departmentName}`
-                        : undefined
-                    }
-                  >
-                    <Select
-                      id="category"
-                      value={form.categoryId}
-                      onChange={(e) => setField("categoryId", e.target.value)}
-                      error={errors.categoryId}
-                      disabled={categoriesLoading || Boolean(categoriesError)}
-                    >
-                      <option value="">Select category…</option>
-                      {activeCategories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
-                    </Select>
-                    {categoriesError && (
-                      <p role="alert" className="mt-1 text-xs text-red-600">
-                        Could not load categories. {categoriesError.message}
-                      </p>
-                    )}
-                    {!categoriesLoading &&
-                      !categoriesError &&
-                      activeCategories.length === 0 && (
-                        <p className="mt-1 text-xs text-red-600">
-                          No active categories with active department mappings
-                          are available.
-                        </p>
-                      )}
-                  </FormField>
-
-                  <FormField
-                    label="Building"
-                    htmlFor="building"
-                    required
-                    error={errors.buildingId}
-                  >
-                    <Select
-                      id="building"
-                      value={form.buildingId}
-                      onChange={(e) => {
-                        setField("buildingId", e.target.value);
-                        setField("floor", "");
-                        setField("locationId", "");
-                      }}
-                      error={errors.buildingId}
-                    >
-                      <option value="">Select building…</option>
-                      {activeBuildings.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </Select>
-                    {buildingsError && (
-                      <p role="alert" className="mt-1 text-xs text-red-600">
-                        Could not load buildings. {buildingsError.message}
-                      </p>
-                    )}
-                    {!buildingsLoading &&
-                      !buildingsError &&
-                      activeBuildings.length === 0 && (
-                        <p className="mt-1 text-xs text-red-600">
-                          No active buildings are available. Please contact an
-                          administrator.
-                        </p>
-                      )}
-                    {!buildingsLoading &&
-                      !locationsLoading &&
-                      !buildingsError &&
-                      !locationsError &&
-                      activeBuildings.length > 0 &&
-                      activeLocations.length === 0 && (
-                        <p className="mt-1 text-xs text-red-600">
-                          No active campus locations are available for complaint
-                          reports.
-                        </p>
-                      )}
-                  </FormField>
-                </div>
-
-                <FormField
-                  label="Priority"
-                  htmlFor="priority"
-                  helper="Choose the priority for your report. AI priority suggestions do not change this selection."
-                >
-                  <Select
-                    id="priority"
-                    value={form.priority}
-                    onChange={(e) => setField("priority", e.target.value)}
-                  >
-                    <option value="LOW">Low</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="HIGH">High</option>
-                    <option value="CRITICAL">Critical</option>
-                  </Select>
-                </FormField>
-
-                <FormField
-                  label="Floor"
-                  htmlFor="location-floor"
-                  required
-                  error={errors.floor}
-                >
-                  <Select
-                    id="location-floor"
-                    value={form.floor}
-                    onChange={(e) => {
-                      setField("floor", e.target.value);
-                      setField("locationId", "");
-                    }}
-                    error={errors.floor}
-                    disabled={!form.buildingId || availableFloors.length === 0}
-                  >
-                    <option value="">Select floor…</option>
-                    {availableFloors.map((floor) => (
-                      <option key={floor} value={floor}>
-                        {floor === "0" ? "Ground floor" : `Floor ${floor}`}
-                      </option>
-                    ))}
-                  </Select>
-                  {locationsError && (
-                    <p role="alert" className="mt-1 text-xs text-red-600">
-                      Could not load locations. {locationsError.message}
+                  <option value="">Select category…</option>
+                  {activeCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </Select>
+                {categoriesError && (
+                  <p role="alert" className="mt-1 text-xs text-red-600">
+                    Could not load categories. {categoriesError.message}
+                  </p>
+                )}
+                {!categoriesLoading &&
+                  !categoriesError &&
+                  activeCategories.length === 0 && (
+                    <p className="mt-1 text-xs text-red-600">
+                      No active categories with active department mappings are
+                      available.
                     </p>
                   )}
-                  {!locationsLoading &&
-                    !locationsError &&
-                    form.buildingId &&
-                    availableFloors.length === 0 && (
-                      <p className="mt-1 text-xs text-red-600">
-                        No active locations are available in this building.
-                      </p>
-                    )}
-                </FormField>
-
-                <FormField
-                  label="Specific Location"
-                  htmlFor="location"
-                  required
-                  error={errors.locationId}
+              </FormField>
+              <FormField
+                label="Priority"
+                htmlFor="priority"
+                helper="AI suggestions won’t change your selection."
+              >
+                <Select
+                  id="priority"
+                  value={form.priority}
+                  onChange={(e) => setField("priority", e.target.value)}
+                  className={"font-medium " + PRIORITY_COLORS[form.priority]}
                 >
-                  <Select
-                    id="location"
-                    value={form.locationId}
-                    onChange={(e) => setField("locationId", e.target.value)}
-                    error={errors.locationId}
-                    disabled={!form.floor || filteredLocations.length === 0}
-                  >
-                    <option value="">Select location…</option>
-                    {filteredLocations.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.block} · {loc.room || "General"}
-                      </option>
-                    ))}
-                  </Select>
-                  {!locationsLoading &&
-                    !locationsError &&
-                    form.floor &&
-                    filteredLocations.length === 0 && (
-                      <p className="mt-1 text-xs text-red-600">
-                        No active areas are available on this floor.
-                      </p>
-                    )}
-                </FormField>
-
-                {/* Image upload */}
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-ink">
-                    Attach Photo{" "}
-                    <span className="text-xs text-ink-soft/60">(optional)</span>
-                  </label>
-                  <p className="mb-2 text-xs text-ink-soft">
-                    Photos are attached for staff review. AI analyzes only the
-                    title and description.
+                  {["LOW", "MEDIUM", "HIGH", "CRITICAL"].map((priority) => (
+                    <option
+                      key={priority}
+                      value={priority}
+                      className={PRIORITY_COLORS[priority]}
+                    >
+                      {PRIORITY_LABELS[priority]}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            </div>
+          </Section>
+          <Section number="02" title="Location Details">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                label="Building"
+                htmlFor="building"
+                required
+                error={errors.buildingId}
+              >
+                <Select
+                  id="building"
+                  value={form.buildingId}
+                  onChange={(e) => {
+                    setField("buildingId", e.target.value);
+                    setField("floor", "");
+                    setField("locationId", "");
+                  }}
+                  error={errors.buildingId}
+                >
+                  <option value="">Select building…</option>
+                  {activeBuildings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </Select>
+                {buildingsError && (
+                  <p role="alert" className="mt-1 text-xs text-red-600">
+                    Could not load buildings. {buildingsError.message}
                   </p>
-                  {imagePreview ? (
-                    <div className="relative inline-block">
-                      <img
-                        src={imagePreview}
-                        alt="Complaint attachment preview"
-                        className="h-40 rounded-lg border border-line object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={removeImage}
-                        className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-500 text-white shadow-sm hover:bg-red-600 cursor-pointer"
-                        aria-label="Remove attached image"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <label className="focus-within:ring-2 focus-within:ring-teal flex h-32 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 text-ink-soft/60 transition-colors hover:border-teal/50 hover:text-teal">
-                      <Upload className="mb-2 h-6 w-6" aria-hidden="true" />
-                      <span className="text-sm">Click to upload an image</span>
-                      <span className="text-xs">
-                        JPEG, PNG or WebP up to 5 MB
-                      </span>
-                      <input
-                        type="file"
-                        accept={IMAGE_ACCEPT}
-                        disabled={imageRead.reading || loading}
-                        className="sr-only"
-                        onChange={handleImageChange}
-                        aria-label="Upload complaint image"
-                      />
-                    </label>
+                )}
+                {!buildingsLoading &&
+                  !buildingsError &&
+                  activeBuildings.length === 0 && (
+                    <p className="mt-1 text-xs text-red-600">
+                      No active buildings are available. Please contact an
+                      administrator.
+                    </p>
                   )}
-                </div>
-
-                <div className="flex items-center gap-3 border-t border-line/60 pt-5">
-                  {imageRead.reading && (
-                    <span role="status">Reading image...</span>
+                {!buildingsLoading &&
+                  !locationsLoading &&
+                  !buildingsError &&
+                  !locationsError &&
+                  activeBuildings.length > 0 &&
+                  activeLocations.length === 0 && (
+                    <p className="mt-1 text-xs text-red-600">
+                      No active campus locations are available for complaint
+                      reports.
+                    </p>
                   )}
-                  <Button
-                    type="submit"
-                    disabled={imageRead.reading}
-                    loading={loading}
-                  >
-                    Submit Complaint
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => navigate("/student")}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </CardBody>
-          </Card>
-        </div>
-
-        <aside aria-labelledby="analysis-title" className="min-w-0">
+              </FormField>
+              <FormField
+                label="Floor"
+                htmlFor="location-floor"
+                required
+                error={errors.floor}
+              >
+                <Select
+                  id="location-floor"
+                  value={form.floor}
+                  onChange={(e) => {
+                    setField("floor", e.target.value);
+                    setField("locationId", "");
+                  }}
+                  error={errors.floor}
+                  disabled={!form.buildingId || availableFloors.length === 0}
+                >
+                  <option value="">Select floor…</option>
+                  {availableFloors.map((floor) => (
+                    <option key={floor} value={floor}>
+                      {floor === "0" ? "Ground floor" : `Floor ${floor}`}
+                    </option>
+                  ))}
+                </Select>
+                {locationsError && (
+                  <p role="alert" className="mt-1 text-xs text-red-600">
+                    Could not load locations. {locationsError.message}
+                  </p>
+                )}
+                {!locationsLoading &&
+                  !locationsError &&
+                  form.buildingId &&
+                  availableFloors.length === 0 && (
+                    <p className="mt-1 text-xs text-red-600">
+                      No active locations are available in this building.
+                    </p>
+                  )}
+              </FormField>
+            </div>
+            <FormField
+              label="Specific Location"
+              htmlFor="location"
+              required
+              error={errors.locationId}
+            >
+              <Select
+                id="location"
+                value={form.locationId}
+                onChange={(e) => setField("locationId", e.target.value)}
+                error={errors.locationId}
+                disabled={!form.floor || filteredLocations.length === 0}
+              >
+                <option value="">Select location…</option>
+                {filteredLocations.map((loc) => (
+                  <option key={loc.id} value={loc.id}>
+                    {loc.block} · {loc.room || "General"}
+                  </option>
+                ))}
+              </Select>
+              {!locationsLoading &&
+                !locationsError &&
+                form.floor &&
+                filteredLocations.length === 0 && (
+                  <p className="mt-1 text-xs text-red-600">
+                    No active areas are available on this floor.
+                  </p>
+                )}
+            </FormField>
+          </Section>
+          <Section number="03" title="Attachment (optional)">
+            <p className="text-xs text-ink-soft">
+              Staff can review your photo. AI only analyzes the title and
+              description.
+            </p>
+            {form.image ? (
+              <div className="relative">
+                <img
+                  src={form.image}
+                  alt="Complaint attachment preview"
+                  className="h-64 w-full rounded-lg border border-line bg-cream object-contain sm:h-80"
+                />
+                <button
+                  type="button"
+                  onClick={removeImage}
+                  aria-label="Remove attached image"
+                  className="absolute right-2 top-2 cursor-pointer rounded-full bg-white p-2 text-red-700 shadow-md hover:bg-red-50"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            ) : (
+              <label
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  if (!loading && !imageRead.reading) setDragging(true);
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget))
+                    setDragging(false);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragging(false);
+                  attachImage(Array.from(event.dataTransfer.files));
+                }}
+                className={
+                  "relative flex min-h-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-3 py-5 text-center transition-colors focus-within:ring-2 focus-within:ring-teal hover:border-teal " +
+                  (dragging
+                    ? "border-teal bg-teal-soft"
+                    : "border-slate-300 bg-cream/40")
+                }
+              >
+                <Upload
+                  size={22}
+                  className="mb-1 text-teal"
+                  aria-hidden="true"
+                />
+                <span className="text-sm font-semibold text-teal">
+                  {imageRead.reading
+                    ? "Reading image…"
+                    : dragging
+                      ? "Drop image here"
+                      : "Choose a photo or drag it here"}
+                </span>
+                <span className="text-xs text-ink-soft">
+                  One JPEG, PNG or WebP up to 5 MB
+                </span>
+                <input
+                  type="file"
+                  accept={IMAGE_ACCEPT}
+                  disabled={imageRead.reading || loading}
+                  className="sr-only"
+                  aria-label="Upload complaint image"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files);
+                    e.target.value = "";
+                    attachImage(files);
+                  }}
+                />
+              </label>
+            )}
+          </Section>
+        </fieldset>
+        <aside
+          aria-labelledby="analysis-title"
+          className="min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto"
+        >
           <Card>
             <CardBody className="space-y-3 [overflow-wrap:anywhere]">
               <div className="flex items-center gap-2.5 border-b border-line pb-3">
@@ -553,9 +618,7 @@ export default function ReportIssue() {
                   >
                     AI Smart Analysis
                   </h2>
-                  <p className="text-xs text-ink-soft">
-                    Intelligent complaint analysis
-                  </p>
+                  <p className="text-xs text-ink-soft">Optional suggestions</p>
                 </div>
               </div>
               <div aria-live="polite" aria-busy={Boolean(phase)}>
@@ -574,13 +637,14 @@ export default function ReportIssue() {
                   <p className="text-sm text-ink-soft">
                     {phase
                       ? "Checking your report…"
-                      : "Get optional suggestions before submitting. Images are not analyzed."}
+                      : "Enter a title and description for category and priority suggestions. Choose a category and building to check for duplicates."}
                   </p>
                 )}
               </div>
               <Button
                 className="w-full"
                 variant={aiAnalysis ? "secondary" : "primary"}
+                type="button"
                 onClick={handleAnalyze}
                 disabled={loading || Boolean(phase)}
                 loading={Boolean(phase)}
@@ -593,7 +657,34 @@ export default function ReportIssue() {
             </CardBody>
           </Card>
         </aside>
-      </div>
+        <div className="flex flex-wrap justify-end gap-3 lg:col-start-1">
+          <Button
+            type="button"
+            disabled={loading}
+            variant="secondary"
+            onClick={() =>
+              dirty || imageRead.reading
+                ? setConfirmDiscard(true)
+                : navigate("/student")
+            }
+          >
+            Cancel
+          </Button>
+          <Button type="submit" disabled={imageRead.reading} loading={loading}>
+            Submit Complaint
+          </Button>
+        </div>
+      </form>
+      <ConfirmDialog
+        open={confirmDiscard}
+        title="Discard this report?"
+        message="Your unsaved details and any attached photo will be lost."
+        danger
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onClose={() => setConfirmDiscard(false)}
+        onConfirm={() => navigate("/student")}
+      />
     </div>
   );
 }

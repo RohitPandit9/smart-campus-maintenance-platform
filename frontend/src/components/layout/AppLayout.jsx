@@ -9,11 +9,15 @@ export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="flex min-h-dvh w-full max-w-full bg-cream">
+    <div className="flex h-dvh w-full max-w-full overflow-hidden bg-cream">
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onMenuClick={() => setSidebarOpen(true)} />
-        <main className="min-w-0 flex-1 px-4 py-6 lg:px-8" id="main-content">
+        {/* Keep absolutely positioned labels inside the scrolling content. */}
+        <main
+          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8"
+          id="main-content"
+        >
           <Breadcrumbs />
           <Outlet />
         </main>

@@ -27,9 +27,6 @@ const NAV_BY_ROLE = {
     { to: "/student", label: "Dashboard", icon: LayoutDashboard, end: true },
     { to: "/student/report", label: "Report Issue", icon: PlusCircle },
     { to: "/student/complaints", label: "My Complaints", icon: ClipboardList },
-    { to: "/student/notifications", label: "Notifications", icon: Bell },
-    { to: "/student/profile", label: "Profile", icon: UserRound },
-    { to: "/student/settings", label: "Settings", icon: Settings },
   ],
   [ROLES.STAFF]: [
     { to: "/staff", label: "Dashboard", icon: LayoutDashboard, end: true },

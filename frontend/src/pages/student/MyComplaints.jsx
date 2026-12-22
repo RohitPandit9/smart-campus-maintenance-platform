@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, ClipboardList, PlusCircle, ArrowUpDown } from "lucide-react";
 import useComplaintPage from "../../hooks/useComplaintPage";
 import adminApi from "../../services/api/adminApi";
@@ -35,7 +35,13 @@ export default function MyComplaints() {
   const categories = categoriesData || [];
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [params, setParams] = useSearchParams();
+  const requestedStatus = params.get("status");
+  const statusFilter = [...COMPLAINT_STATUSES, "PENDING", "COMPLETED"].includes(
+    requestedStatus,
+  )
+    ? requestedStatus
+    : "";
   const [categoryFilter, setCategoryFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
   const [sortOrder, setSortOrder] = useState("newest");
@@ -142,13 +148,20 @@ export default function MyComplaints() {
           <Select
             value={statusFilter}
             onChange={(e) => {
-              setStatusFilter(e.target.value);
+              const next = new URLSearchParams(params);
+              if (e.target.value) next.set("status", e.target.value);
+              else next.delete("status");
+              setParams(next, { replace: true });
               resetPage();
             }}
             aria-label="Filter by status"
             className="w-auto"
           >
             <option value="">All Statuses</option>
+            <option value="PENDING">
+              Pending (submitted, assigned, reopened)
+            </option>
+            <option value="COMPLETED">Resolved + verified</option>
             {COMPLAINT_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {STATUS_LABELS[s]}

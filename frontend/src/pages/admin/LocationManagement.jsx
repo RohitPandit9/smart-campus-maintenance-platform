@@ -1,37 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  Building2,
-  ClipboardList,
-  MapPin,
-  Pencil,
-  Plus,
-  Search,
-} from "lucide-react";
+import { Plus } from "lucide-react";
+import LocationDirectory from "./LocationDirectory";
 import toast from "react-hot-toast";
 import adminApi from "../../services/api/adminApi";
 import useAsync from "../../hooks/useAsync";
 import PageHeader from "../../components/ui/PageHeader.jsx";
 import Button from "../../components/ui/Button.jsx";
-import Card, { CardBody } from "../../components/ui/Card.jsx";
-import { Badge } from "../../components/ui/Badge.jsx";
 import {
   TextInput,
   TextArea,
   Select,
   FormField,
 } from "../../components/ui/FormField.jsx";
-import {
-  TableWrapper,
-  THead,
-  TRow,
-  TCell,
-} from "../../components/ui/Table.jsx";
 import { SkeletonList } from "../../components/ui/Skeleton.jsx";
 import Modal from "../../components/ui/Modal.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
-import EmptyState from "../../components/ui/EmptyState.jsx";
-import { formatDate } from "../../utils/date";
-
 const EMPTY_BUILDING_FORM = { name: "", blocks: "", floors: "1", usage: "" };
 const EMPTY_LOCATION_FORM = {
   buildingId: "",
@@ -40,12 +23,6 @@ const EMPTY_LOCATION_FORM = {
   room: "",
   description: "",
 };
-
-function statusBadgeClass(active) {
-  return active
-    ? "border-green-200 bg-green-50 text-green-700"
-    : "border-slate-200 bg-slate-100 text-slate-600";
-}
 
 export default function LocationManagement() {
   const {
@@ -61,9 +38,8 @@ export default function LocationManagement() {
     reload: reloadLocations,
   } = useAsync(() => adminApi.getLocations(), []);
 
-  const [query, setQuery] = useState("");
-  const [buildingFilter, setBuildingFilter] = useState("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [showLocations, setShowLocations] = useState(false);
+  const [buildingId, setBuildingId] = useState("");
   const [modalType, setModalType] = useState(null);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_LOCATION_FORM);
@@ -90,34 +66,6 @@ export default function LocationManagement() {
     () => new Map((buildings || []).map((building) => [building.id, building])),
     [buildings],
   );
-  const filteredLocations = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    return (locations || []).filter((location) => {
-      const building = buildingsById.get(location.buildingId);
-      const effectivelyActive = Boolean(location.active && building?.active);
-      if (buildingFilter !== "ALL" && location.buildingId !== buildingFilter)
-        return false;
-      if (statusFilter === "ACTIVE" && !effectivelyActive) return false;
-      if (statusFilter === "INACTIVE" && effectivelyActive) return false;
-      if (
-        normalized &&
-        ![
-          location.label,
-          location.block,
-          location.floor,
-          location.room,
-          location.description,
-          building?.name,
-        ]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(normalized))
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [buildingsById, buildingFilter, locations, query, statusFilter]);
-
   async function reloadData() {
     await Promise.all([reloadBuildings(), reloadLocations()]);
   }
@@ -144,7 +92,9 @@ export default function LocationManagement() {
     setForm({
       ...EMPTY_LOCATION_FORM,
       buildingId:
-        (buildings || []).find((building) => building.active)?.id || "",
+        (buildingsById.get(buildingId)?.active && buildingId) ||
+        (buildings || []).find((building) => building.active)?.id ||
+        "",
     });
     setModalType("location");
   }
@@ -214,6 +164,10 @@ export default function LocationManagement() {
           toast.success("Location created.");
         }
       }
+      if (!editing) {
+        setShowLocations(modalType === "location");
+        setBuildingId(modalType === "location" ? form.buildingId : "");
+      }
       setModalType(null);
       await reloadData();
     } catch (saveError) {
@@ -246,7 +200,7 @@ export default function LocationManagement() {
     }
   }
 
-  if (loading) return <SkeletonList rows={6} />;
+  if (loading && (!buildings || !locations)) return <SkeletonList rows={6} />;
   if (buildingsError || locationsError) {
     const error = buildingsError || locationsError;
     return (
@@ -283,286 +237,24 @@ export default function LocationManagement() {
         }
       />
 
-      <section aria-labelledby="buildings-heading" className="space-y-3">
-        <h2 id="buildings-heading" className="text-sm font-semibold text-ink">
-          Buildings
-        </h2>
-        {(buildings || []).length === 0 ? (
-          <EmptyState
-            icon={Building2}
-            title="No buildings yet"
-            message="Add a building before creating campus locations."
-          />
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {(buildings || []).map((building) => (
-              <Card key={building.id}>
-                <CardBody>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-ink">
-                          {building.name}
-                        </h3>
-                        <Badge className={statusBadgeClass(building.active)}>
-                          {building.active ? "ACTIVE" : "INACTIVE"}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-xs text-ink-soft">
-                        {(building.blocks || []).join(", ")} · {building.floors}{" "}
-                        floors
-                      </p>
-                      <p className="mt-1 text-xs text-ink-soft">
-                        {building.usage || "No description provided."}
-                      </p>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openEditBuilding(building)}
-                      aria-label={`Edit ${building.name}`}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line/60 pt-3 text-xs text-ink-soft">
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                      {building.activeLocationCount} active{" "}
-                      {building.activeLocationCount === 1
-                        ? "location"
-                        : "locations"}
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <ClipboardList
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
-                      />
-                      {building.complaintCount} complaint
-                      {building.complaintCount === 1 ? "" : "s"}
-                    </p>
-                    <p>Created: {formatDate(building.createdAt)}</p>
-                    <p>Updated: {formatDate(building.updatedAt)}</p>
-                  </div>
-                  <div className="mt-4 flex justify-end">
-                    <Button
-                      variant={building.active ? "danger" : "secondary"}
-                      size="sm"
-                      onClick={() =>
-                        setToggleTarget({ type: "building", record: building })
-                      }
-                    >
-                      {building.active ? "Deactivate" : "Activate"}
-                    </Button>
-                  </div>
-                </CardBody>
-              </Card>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="locations-heading" className="space-y-3">
-        <h2 id="locations-heading" className="text-sm font-semibold text-ink">
-          Locations
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_10rem]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft/50" />
-            <TextInput
-              placeholder="Search locations…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="pl-9"
-              aria-label="Search locations"
-            />
-          </div>
-          <Select
-            value={buildingFilter}
-            onChange={(event) => setBuildingFilter(event.target.value)}
-            aria-label="Filter by building"
-          >
-            <option value="ALL">All buildings</option>
-            {(buildings || []).map((building) => (
-              <option key={building.id} value={building.id}>
-                {building.name}
-              </option>
-            ))}
-          </Select>
-          <Select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            aria-label="Filter by location status"
-          >
-            <option value="ALL">All statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="INACTIVE">Inactive</option>
-          </Select>
-        </div>
-
-        {filteredLocations.length === 0 ? (
-          <EmptyState
-            icon={MapPin}
-            title={
-              (locations || []).length
-                ? "No locations match"
-                : "No locations yet"
-            }
-            message={
-              (locations || []).length
-                ? "Try changing your search or filters."
-                : "Add a location to make it available for complaint reports."
-            }
-          />
-        ) : (
-          <>
-            <div className="space-y-3 md:hidden">
-              {filteredLocations.map((location) => {
-                const building = buildingsById.get(location.buildingId);
-                const active = Boolean(location.active && building?.active);
-                return (
-                  <Card key={location.id}>
-                    <CardBody>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold text-ink">
-                              {location.label}
-                            </h3>
-                            <Badge className={statusBadgeClass(active)}>
-                              {active ? "ACTIVE" : "INACTIVE"}
-                            </Badge>
-                          </div>
-                          <p className="mt-1 text-xs text-ink-soft">
-                            {building?.name || location.buildingId}
-                          </p>
-                          {location.description && (
-                            <p className="mt-1 text-xs text-ink-soft">
-                              {location.description}
-                            </p>
-                          )}
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openEditLocation(location)}
-                          aria-label={`Edit ${location.label}`}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/60 pt-3 text-xs text-ink-soft">
-                        <span>
-                          {location.complaintCount} complaint
-                          {location.complaintCount === 1 ? "" : "s"} · Created{" "}
-                          {formatDate(location.createdAt)}
-                        </span>
-                        <Button
-                          variant={location.active ? "danger" : "secondary"}
-                          size="sm"
-                          disabled={!location.active && !building?.active}
-                          onClick={() =>
-                            setToggleTarget({
-                              type: "location",
-                              record: location,
-                            })
-                          }
-                        >
-                          {location.active ? "Deactivate" : "Activate"}
-                        </Button>
-                      </div>
-                    </CardBody>
-                  </Card>
-                );
-              })}
-            </div>
-            <Card className="hidden md:block">
-              <TableWrapper>
-                <THead
-                  columns={[
-                    { key: "location", label: "Location" },
-                    { key: "building", label: "Building" },
-                    { key: "block", label: "Block" },
-                    { key: "floor", label: "Floor" },
-                    { key: "room", label: "Room / Area" },
-                    { key: "status", label: "Status" },
-                    { key: "complaints", label: "Complaints" },
-                    { key: "created", label: "Created" },
-                    { key: "actions", label: "", align: "right" },
-                  ]}
-                />
-                <tbody>
-                  {filteredLocations.map((location) => {
-                    const building = buildingsById.get(location.buildingId);
-                    const active = Boolean(location.active && building?.active);
-                    return (
-                      <TRow key={location.id}>
-                        <TCell className="max-w-48 text-sm font-medium text-ink">
-                          <span className="block truncate">
-                            {location.label}
-                          </span>
-                          {location.description && (
-                            <span className="mt-1 block truncate text-xs font-normal text-ink-soft">
-                              {location.description}
-                            </span>
-                          )}
-                        </TCell>
-                        <TCell className="text-xs">
-                          {building?.name || location.buildingId}
-                        </TCell>
-                        <TCell className="text-xs">{location.block}</TCell>
-                        <TCell className="text-xs">
-                          {location.floor === "0" ? "Ground" : location.floor}
-                        </TCell>
-                        <TCell className="text-xs">
-                          {location.room || "General"}
-                        </TCell>
-                        <TCell>
-                          <Badge className={statusBadgeClass(active)}>
-                            {active ? "ACTIVE" : "INACTIVE"}
-                          </Badge>
-                        </TCell>
-                        <TCell className="tabular text-xs">
-                          {location.complaintCount}
-                        </TCell>
-                        <TCell className="whitespace-nowrap text-xs">
-                          {formatDate(location.createdAt)}
-                        </TCell>
-                        <TCell align="right">
-                          <div className="flex justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEditLocation(location)}
-                              aria-label={`Edit ${location.label}`}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant={location.active ? "danger" : "secondary"}
-                              size="sm"
-                              disabled={!location.active && !building?.active}
-                              onClick={() =>
-                                setToggleTarget({
-                                  type: "location",
-                                  record: location,
-                                })
-                              }
-                            >
-                              {location.active ? "Deactivate" : "Activate"}
-                            </Button>
-                          </div>
-                        </TCell>
-                      </TRow>
-                    );
-                  })}
-                </tbody>
-              </TableWrapper>
-            </Card>
-          </>
-        )}
-      </section>
-
+      <LocationDirectory
+        buildings={buildings || []}
+        locations={locations || []}
+        byId={buildingsById}
+        showLocations={showLocations}
+        buildingId={buildingId}
+        onSwitch={(next, id) => {
+          setShowLocations(next);
+          setBuildingId(id);
+        }}
+        onEdit={showLocations ? openEditLocation : openEditBuilding}
+        onToggle={(record) =>
+          setToggleTarget({
+            type: showLocations ? "location" : "building",
+            record,
+          })
+        }
+      />
       <Modal
         open={Boolean(modalType)}
         onClose={() => !formLoading && setModalType(null)}

@@ -1,9 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, UserPlus, Pencil, Power, Users } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Search,
+  UserPlus,
+  Pencil,
+  Power,
+  Users,
+  GraduationCap,
+  BriefcaseBusiness,
+  ShieldCheck,
+  EllipsisVertical,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import adminApi from "../../services/api/adminApi";
 import useAsync from "../../hooks/useAsync";
-import { PAGE_SIZE, ROLES } from "../../constants";
+import { ROLES } from "../../constants";
 import { useAuth } from "../../context/AuthContext";
 import { formatDate } from "../../utils/date";
 import PageHeader from "../../components/ui/PageHeader.jsx";
@@ -15,19 +26,13 @@ import {
   Select,
   FormField,
 } from "../../components/ui/FormField.jsx";
-import {
-  TableWrapper,
-  THead,
-  TRow,
-  TCell,
-} from "../../components/ui/Table.jsx";
-import Pagination from "../../components/ui/Pagination.jsx";
+import DirectoryPagination from "../../components/ui/DirectoryPagination";
+import StatCard from "../../components/ui/StatCard";
 import { SkeletonList } from "../../components/ui/Skeleton.jsx";
 import EmptyState from "../../components/ui/EmptyState.jsx";
 import Modal from "../../components/ui/Modal.jsx";
 import Avatar from "../../components/ui/Avatar.jsx";
 import ConfirmDialog from "../../components/ui/ConfirmDialog.jsx";
-import cn from "../../utils/cn";
 
 const ROLE_COLORS = {
   STUDENT: "bg-blue-50 text-blue-700 border-blue-200",
@@ -56,6 +61,7 @@ function registrationTime(user) {
 
 export default function UserManagement() {
   const { user: currentUser } = useAuth();
+  const [params, setParams] = useSearchParams();
   const {
     data: users,
     loading,
@@ -74,6 +80,9 @@ export default function UserManagement() {
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("name-asc");
+  const [size, setSize] = useState(10);
+  const [panel, setPanel] = useState(null);
+  const selected = users?.find((person) => person.id === panel?.id);
   const [page, setPage] = useState(1);
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -148,11 +157,11 @@ export default function UserManagement() {
     });
   }, [users, search, roleFilter, departmentFilter, statusFilter, sortBy]);
 
-  const pageCount = Math.ceil(filteredUsers.length / PAGE_SIZE);
+  const pageCount = Math.ceil(filteredUsers.length / size);
   const currentPage = Math.max(1, Math.min(page, pageCount || 1));
   const pagedUsers = filteredUsers.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
+    (currentPage - 1) * size,
+    currentPage * size,
   );
 
   function resetPage(setter) {
@@ -168,6 +177,21 @@ export default function UserManagement() {
     setFormErrors({});
     setModalOpen(true);
   }
+
+  useEffect(() => {
+    if (
+      params.get("add") !== "1" ||
+      loading ||
+      departmentsLoading ||
+      error ||
+      departmentsError
+    )
+      return;
+    openAdd();
+    const next = new URLSearchParams(params);
+    next.delete("add");
+    setParams(next, { replace: true });
+  }, [params, setParams, loading, departmentsLoading, error, departmentsError]);
 
   function openEdit(person) {
     setEditingUser(person);
@@ -338,7 +362,7 @@ export default function UserManagement() {
     <div className="min-w-0 max-w-full space-y-6">
       <PageHeader
         title="User Management"
-        description={`${(users || []).length} total users`}
+        description="Manage campus accounts, roles and department assignments."
         actions={
           <Button onClick={openAdd}>
             <UserPlus className="h-4 w-4" /> Add User
@@ -346,64 +370,107 @@ export default function UserManagement() {
         }
       />
 
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
-          <Search
-            className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-            aria-hidden="true"
-          />
-          <TextInput
-            placeholder="Search name, email or Student ID"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            className="pl-9"
-            aria-label="Search users by name, email, or Student ID"
-          />
+      <div className="grid grid-cols-2 gap-3 max-sm:[&>div]:flex-col max-sm:[&>div]:items-start max-sm:[&>div]:gap-2 max-sm:[&>div]:p-3 xl:grid-cols-4">
+        <StatCard icon={Users} label="Total users" value={users?.length ?? 0} />
+        <StatCard
+          icon={GraduationCap}
+          label="Students"
+          tone="blue"
+          value={users?.filter((u) => u.role === ROLES.STUDENT).length ?? 0}
+        />
+        <StatCard
+          icon={BriefcaseBusiness}
+          label="Staff"
+          tone="amber"
+          value={users?.filter((u) => u.role === ROLES.STAFF).length ?? 0}
+        />
+        <StatCard
+          icon={ShieldCheck}
+          label="Admins"
+          tone="purple"
+          value={users?.filter((u) => u.role === ROLES.ADMIN).length ?? 0}
+        />
+      </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 grow basis-60">
+            <Search
+              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <TextInput
+              placeholder="Search name, email or Student ID"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              className="pl-9"
+              aria-label="Search users by name, email, or Student ID"
+            />
+          </div>
+          {(search ||
+            roleFilter !== "ALL" ||
+            statusFilter !== "ALL" ||
+            departmentFilter !== "ALL") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setRoleFilter("ALL");
+                setDepartmentFilter("ALL");
+                setStatusFilter("ALL");
+                setPage(1);
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
         </div>
-        <Select
-          value={roleFilter}
-          onChange={resetPage(setRoleFilter)}
-          aria-label="Filter by role"
-        >
-          <option value="ALL">All Roles</option>
-          <option value={ROLES.STUDENT}>Student</option>
-          <option value={ROLES.STAFF}>Staff</option>
-          <option value={ROLES.ADMIN}>Admin</option>
-        </Select>
-        <Select
-          value={departmentFilter}
-          onChange={resetPage(setDepartmentFilter)}
-          aria-label="Filter by department"
-        >
-          <option value="ALL">All Departments</option>
-          {(departments || []).map((department) => (
-            <option key={department.id} value={department.id}>
-              {department.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={statusFilter}
-          onChange={resetPage(setStatusFilter)}
-          aria-label="Filter by account status"
-        >
-          <option value="ALL">All Statuses</option>
-          <option value="ACTIVE">Active</option>
-          <option value="INACTIVE">Inactive</option>
-        </Select>
-        <Select
-          value={sortBy}
-          onChange={resetPage(setSortBy)}
-          aria-label="Sort users"
-        >
-          <option value="name-asc">Name: A to Z</option>
-          <option value="name-desc">Name: Z to A</option>
-          <option value="date-newest">Registration: Newest</option>
-          <option value="date-oldest">Registration: Oldest</option>
-        </Select>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Select
+            value={roleFilter}
+            onChange={resetPage(setRoleFilter)}
+            aria-label="Filter by role"
+          >
+            <option value="ALL">All Roles</option>
+            <option value={ROLES.STUDENT}>Student</option>
+            <option value={ROLES.STAFF}>Staff</option>
+            <option value={ROLES.ADMIN}>Admin</option>
+          </Select>
+          <Select
+            value={departmentFilter}
+            onChange={resetPage(setDepartmentFilter)}
+            aria-label="Filter by department"
+          >
+            <option value="ALL">All Departments</option>
+            {(departments || []).map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={statusFilter}
+            onChange={resetPage(setStatusFilter)}
+            aria-label="Filter by account status"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </Select>
+          <Select
+            value={sortBy}
+            onChange={resetPage(setSortBy)}
+            aria-label="Sort users"
+          >
+            <option value="name-asc">Name: A to Z</option>
+            <option value="name-desc">Name: Z to A</option>
+            <option value="date-newest">Registration: Newest</option>
+            <option value="date-oldest">Registration: Oldest</option>
+          </Select>
+        </div>
       </div>
 
       {filteredUsers.length === 0 ? (
@@ -414,115 +481,202 @@ export default function UserManagement() {
         />
       ) : (
         <Card className="min-w-0 overflow-hidden">
-          <TableWrapper>
-            <THead
-              columns={[
-                { key: "name", label: "User" },
-                { key: "role", label: "Role" },
-                { key: "department", label: "Department" },
-                { key: "studentId", label: "Student ID" },
-                { key: "status", label: "Status" },
-                { key: "registered", label: "Registration Date" },
-                { key: "actions", label: "Actions", align: "right" },
-              ]}
-            />
-            <tbody>
-              {pagedUsers.map((person) => (
-                <TRow key={person.id}>
-                  <TCell>
-                    <div className="flex items-center gap-3">
-                      <Avatar
-                        name={person.name}
-                        src={person.profilePhoto}
-                        size="sm"
-                      />
-                      <div>
-                        <p className="text-sm font-medium text-ink">
-                          {person.name}
-                        </p>
-                        <p className="text-xs text-ink-soft/70">
-                          {person.email}
-                        </p>
-                      </div>
-                    </div>
-                  </TCell>
-                  <TCell>
-                    <Badge className={ROLE_COLORS[person.role] || ""}>
-                      {person.role}
-                    </Badge>
-                  </TCell>
-                  <TCell className="text-xs">
-                    {person.departmentId
-                      ? departmentNames.get(person.departmentId) ||
-                        "Not available"
-                      : "—"}
-                  </TCell>
-                  <TCell className="text-xs">
-                    {person.role === ROLES.STUDENT
-                      ? person.studentId || "Not available"
-                      : "—"}
-                  </TCell>
-                  <TCell>
-                    <Badge
-                      className={cn(
-                        person.active
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-mist text-ink-soft border-line",
-                      )}
-                    >
-                      {person.active ? "ACTIVE" : "INACTIVE"}
-                    </Badge>
-                  </TCell>
-                  <TCell className="whitespace-nowrap text-xs">
-                    {person.createdAt
-                      ? formatDate(person.createdAt)
-                      : "Not available"}
-                  </TCell>
-                  <TCell align="right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openEdit(person)}
-                        aria-label={`Edit ${person.name}`}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setToggleUser(person)}
-                        aria-label={
-                          person.active
-                            ? `Deactivate ${person.name}`
-                            : `Activate ${person.name}`
-                        }
-                        disabled={
-                          person.id === currentUser?.id &&
-                          person.role === ROLES.ADMIN
+          <div className="@container">
+            <table className="block w-full table-fixed text-left text-xs text-ink-soft @min-[720px]:table">
+              <thead className="hidden bg-cream @min-[720px]:table-header-group">
+                <tr className="border-b border-line">
+                  <th className="px-4 py-3">User</th>
+                  <th className="w-28">Role</th>
+                  <th className="w-[20%]">Department / ID</th>
+                  <th className="w-24">Status</th>
+                  <th className="w-28">Registered</th>
+                  <th className="w-16">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="block divide-y divide-line @min-[720px]:table-row-group">
+                {pagedUsers.map((person) => (
+                  <tr
+                    key={person.id}
+                    className="grid grid-cols-[1fr_auto] items-center gap-2 p-4 hover:bg-cream/60 @min-[720px]:table-row"
+                  >
+                    <td className="min-w-0 @min-[720px]:px-4 @min-[720px]:py-3">
+                      <button
+                        type="button"
+                        className="flex w-full cursor-pointer items-center gap-3 text-left"
+                        aria-label={"View details for " + person.name}
+                        onClick={() =>
+                          setPanel({ id: person.id, details: true })
                         }
                       >
-                        <Power
-                          className={cn(
-                            "h-3.5 w-3.5",
-                            person.active ? "text-red-400" : "text-emerald-500",
-                          )}
+                        <Avatar
+                          name={person.name}
+                          src={person.profilePhoto}
+                          size="sm"
                         />
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-ink hover:text-teal">
+                            {person.name}
+                          </span>
+                          <span className="block truncate">{person.email}</span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="col-start-1 row-start-2">
+                      <Badge className={ROLE_COLORS[person.role]}>
+                        {person.role}
+                      </Badge>
+                    </td>
+                    <td className="col-span-2 row-start-3 pr-2 [overflow-wrap:anywhere]">
+                      {person.role === ROLES.STUDENT ? (
+                        <>
+                          <span className="@min-[720px]:hidden">
+                            Student ID ·{" "}
+                          </span>
+                          {person.studentId || "Not available"}
+                        </>
+                      ) : person.departmentId ? (
+                        departmentNames.get(person.departmentId) ||
+                        "Not available"
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="col-start-2 row-start-2">
+                      <Badge
+                        className={
+                          person.active
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-line bg-mist text-ink-soft"
+                        }
+                      >
+                        {person.active ? "Active" : "Inactive"}
+                      </Badge>
+                    </td>
+                    <td className="col-span-2 row-start-4">
+                      <span className="@min-[720px]:hidden">Registered · </span>
+                      {person.createdAt
+                        ? formatDate(person.createdAt)
+                        : "Not available"}
+                    </td>
+                    <td className="col-start-2 row-start-1 text-right @min-[720px]:text-center">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={"Actions for " + person.name}
+                        aria-haspopup="dialog"
+                        onClick={() => setPanel({ id: person.id })}
+                      >
+                        <EllipsisVertical size={17} />
                       </Button>
-                    </div>
-                  </TCell>
-                </TRow>
-              ))}
-            </tbody>
-          </TableWrapper>
-          <Pagination
-            page={currentPage}
-            pageCount={pageCount}
-            onPageChange={setPage}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <DirectoryPagination
+            noun="user"
+            total={filteredUsers.length}
+            current={currentPage}
+            pages={pageCount}
+            size={size}
+            setSize={setSize}
+            setPage={setPage}
           />
         </Card>
       )}
-
+      {selected && (
+        <Modal
+          open
+          onClose={() => setPanel(null)}
+          title={panel.details ? "User details" : "User actions"}
+          size="sm"
+        >
+          <div className="space-y-4 text-sm text-ink-soft">
+            <div className="flex items-center gap-3">
+              <Avatar name={selected.name} src={selected.profilePhoto} />
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <strong className="text-ink">{selected.name}</strong>
+                <p>{selected.email}</p>
+              </div>
+            </div>
+            {panel.details && (
+              <dl className="divide-y divide-line">
+                {[
+                  ["Role", selected.role],
+                  ["Status", selected.active ? "Active" : "Inactive"],
+                  ["Phone", selected.phone],
+                  ...(selected.role === ROLES.STUDENT
+                    ? [
+                        ["Student ID", selected.studentId],
+                        ["Course", selected.course],
+                      ]
+                    : []),
+                  ...(selected.role === ROLES.STAFF || selected.departmentId
+                    ? [
+                        [
+                          "Department",
+                          departmentNames.get(selected.departmentId),
+                        ],
+                        ["Designation", selected.designation],
+                      ]
+                    : []),
+                  [
+                    "Registered",
+                    selected.createdAt && formatDate(selected.createdAt),
+                  ],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-4 py-2">
+                    <dt className="shrink-0">{label}</dt>
+                    <dd className="text-right font-medium text-ink [overflow-wrap:anywhere]">
+                      {value || "Not available"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <div className="flex flex-col gap-2">
+              {!panel.details && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setPanel({ ...panel, details: true })}
+                >
+                  View details
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setPanel(null);
+                  openEdit(selected);
+                }}
+              >
+                <Pencil size={15} />
+                Edit user
+              </Button>
+              {!panel.details && (
+                <Button
+                  variant="ghost"
+                  disabled={
+                    selected.id === currentUser?.id &&
+                    selected.role === ROLES.ADMIN
+                  }
+                  className={
+                    selected.active ? "text-red-600" : "text-emerald-700"
+                  }
+                  onClick={() => {
+                    setPanel(null);
+                    setToggleUser(selected);
+                  }}
+                >
+                  <Power size={15} />
+                  {selected.active ? "Deactivate" : "Activate"}
+                </Button>
+              )}
+            </div>
+          </div>
+        </Modal>
+      )}
       <Modal
         open={modalOpen}
         onClose={() => !formLoading && setModalOpen(false)}

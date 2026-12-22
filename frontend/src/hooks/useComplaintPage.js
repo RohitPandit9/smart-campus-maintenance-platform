@@ -2,9 +2,58 @@ import { useCallback, useEffect, useState } from "react";
 import { PAGE_SIZE } from "../constants";
 import complaintApi from "../services/api/complaintApi";
 
+const studentGroups = {
+  PENDING: ["SUBMITTED", "ASSIGNED", "REOPENED"],
+  COMPLETED: ["RESOLVED", "VERIFIED"],
+};
+
+// The API accepts one status. Merge the sorted prefixes before slicing the
+// requested page so interleaved statuses don't lose or duplicate rows.
+async function getPage(query, options) {
+  const statuses = options.mine && studentGroups[query.status];
+  if (!statuses) return complaintApi.getComplaintPage(query, options);
+  const start = query.page * query.size;
+  const end = start + query.size;
+  const batches = await Promise.all(
+    statuses.map(async (status) => {
+      const rows = [];
+      let page = 0;
+      let result;
+      do {
+        result = await complaintApi.getComplaintPage(
+          { ...query, status, page, size: Math.min(end, 100) },
+          options,
+        );
+        rows.push(...result.content);
+        page++;
+      } while (
+        rows.length < end &&
+        page < result.totalPages &&
+        !options.signal.aborted
+      );
+      return { rows, total: result.totalElements };
+    }),
+  );
+  const totalElements = batches.reduce((sum, batch) => sum + batch.total, 0);
+  const direction = query.sortDir === "asc" ? 1 : -1;
+  const sorted = batches
+    .flatMap((batch) => batch.rows)
+    .sort(
+      (a, b) =>
+        direction * (Date.parse(a.createdAt) - Date.parse(b.createdAt)) ||
+        b.id.localeCompare(a.id),
+    );
+  return {
+    content: sorted.slice(start, end),
+    totalElements,
+    totalPages: Math.ceil(totalElements / query.size),
+  };
+}
+
 // Controls use one-based pages. Only the API boundary uses zero-based pages.
 export default function useComplaintPage({
   mine = false,
+  size = PAGE_SIZE,
   page,
   setPage,
   search,
@@ -16,7 +65,7 @@ export default function useComplaintPage({
   const [result, setResult] = useState({});
   const params = {
     page: page - 1,
-    size: PAGE_SIZE,
+    size,
     search: search.trim() || undefined,
     sortBy: sort.startsWith("priority") ? "priority" : "createdAt",
     sortDir: ["oldest", "date-oldest", "priority-high"].includes(sort)
@@ -35,7 +84,7 @@ export default function useComplaintPage({
     const timer = setTimeout(
       async () => {
         try {
-          const data = await complaintApi.getComplaintPage(query, {
+          const data = await getPage(query, {
             mine,
             signal,
           });

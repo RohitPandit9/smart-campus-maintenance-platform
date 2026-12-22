@@ -1,6 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ClipboardList, Eye, Search, UserCheck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  ClipboardList,
+  Copy,
+  Eye,
+  Search,
+  UserCheck,
+  ChevronDown,
+  EllipsisVertical,
+  AlertTriangle,
+  SlidersHorizontal,
+  Clock3,
+  CircleCheck,
+  Loader2,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import complaintApi from "../../services/api/complaintApi";
 import adminApi from "../../services/api/adminApi";
@@ -12,25 +25,22 @@ import {
   PRIORITIES,
   STATUS_LABELS,
   PRIORITY_LABELS,
+  PRIORITY_COLORS,
   ROLES,
 } from "../../constants";
 import { formatDate } from "../../utils/date";
 import PageHeader from "../../components/ui/PageHeader.jsx";
 import Button from "../../components/ui/Button.jsx";
 import Card, { CardBody } from "../../components/ui/Card.jsx";
-import { StatusBadge, PriorityBadge } from "../../components/ui/Badge.jsx";
+import { StatusBadge } from "../../components/ui/Badge.jsx";
 import {
   TextInput,
   Select,
   FormField,
 } from "../../components/ui/FormField.jsx";
-import {
-  TableWrapper,
-  THead,
-  TRow,
-  TCell,
-} from "../../components/ui/Table.jsx";
-import Pagination from "../../components/ui/Pagination.jsx";
+import DirectoryPagination from "../../components/ui/DirectoryPagination";
+import dashboardApi from "../../services/api/dashboardApi";
+import { evaluateComplaintSla } from "../../utils/sla";
 import { SkeletonList } from "../../components/ui/Skeleton.jsx";
 import EmptyState from "../../components/ui/EmptyState.jsx";
 import Modal from "../../components/ui/Modal.jsx";
@@ -75,8 +85,46 @@ export default function ComplaintManagement() {
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
-  const [buildingFilter, setBuildingFilter] = useState("ALL");
+  const [params, setParams] = useSearchParams();
+  const [buildingFilter, setBuildingFilter] = useState(
+    params.get("buildingId") || "ALL",
+  );
   const [sortBy, setSortBy] = useState("date-newest");
+  const [size, setSize] = useState(10);
+  const [expanded, setExpanded] = useState(params.has("buildingId"));
+  const [actionId, setActionId] = useState(null);
+  const {
+    data: report,
+    error: reportError,
+    reload: refreshReport,
+  } = useAsync(() => dashboardApi.getAdminDashboard({}), []);
+  const {
+    data: rules,
+    error: rulesError,
+    reload: refreshRules,
+  } = useAsync(() => adminApi.getSlaRules(), []);
+  const counts = report?.counts;
+  const filters = [
+    statusFilter,
+    categoryFilter,
+    departmentFilter,
+    priorityFilter,
+    buildingFilter,
+  ].filter((v) => v !== "ALL").length;
+  function clearFilters() {
+    setSearch("");
+    setStatusFilter("ALL");
+    setCategoryFilter("ALL");
+    setPriorityFilter("ALL");
+    setDepartmentFilter("ALL");
+    setBuildingFilter("ALL");
+    setPage(1);
+    if (params.has("buildingId")) {
+      const next = new URLSearchParams(params);
+      next.delete("buildingId");
+      setParams(next, { replace: true });
+    }
+  }
   const [page, setPage] = useState(1);
   const [assignTarget, setAssignTarget] = useState(null);
   const [assignStaffId, setAssignStaffId] = useState("");
@@ -117,9 +165,10 @@ export default function ComplaintManagement() {
     assignmentCounts,
     loading,
     error,
-    reload,
+    reload: reloadPage,
   } = useComplaintPage({
     page,
+    size,
     setPage,
     search,
     status: statusFilter,
@@ -129,6 +178,12 @@ export default function ComplaintManagement() {
     buildingId: buildingFilter,
     sort: sortBy,
   });
+  const action = paged.find((c) => c.id === actionId);
+  const reload = useCallback(() => {
+    reloadPage();
+    refreshReport();
+    refreshRules();
+  }, [reloadPage, refreshReport, refreshRules]);
   useEffect(() => {
     function handleStorageChange(event) {
       if (event.key === "campuscare_mock_db_v1") {
@@ -293,10 +348,54 @@ export default function ComplaintManagement() {
     <div className="space-y-6">
       <PageHeader
         title="Complaint Management"
-        description={`${total} total complaints`}
+        description="Campus-wide totals across all complaints."
       />
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        {[
+          [ClipboardList, "Total", counts?.total, "text-teal"],
+          [
+            Clock3,
+            "Pending",
+            counts && counts.submitted + counts.assigned + counts.reopened,
+            "text-amber-700",
+          ],
+          [Loader2, "In progress", counts?.inProgress, "text-blue-700"],
+          [
+            CircleCheck,
+            "Resolved",
+            counts && counts.resolved + counts.verified,
+            "text-emerald-700",
+          ],
+          [AlertTriangle, "Overdue", counts?.overdue, "text-red-700"],
+        ].map(([Icon, label, value, color]) => (
+          <Card key={label} className="p-4">
+            <div className="flex items-center gap-2 text-xs font-medium text-ink-soft">
+              <Icon size={16} className={color} />
+              {label}
+            </div>
+            <p className="mt-1 text-2xl font-semibold text-ink">
+              {value ?? "—"}
+            </p>
+          </Card>
+        ))}
+      </div>
+      {(reportError || rulesError) && (
+        <div role="alert" className="text-sm text-ink-soft">
+          {reportError && "Campus totals unavailable. "}
+          {rulesError && "SLA indicators unavailable. "}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              refreshReport();
+              refreshRules();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      <div className="space-y-3">
         <div className="relative">
           <Search
             className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -313,76 +412,108 @@ export default function ComplaintManagement() {
             aria-label="Search by complaint ID, title, or student name"
           />
         </div>
-        <Select
-          value={statusFilter}
-          onChange={resetPage(setStatusFilter)}
-          aria-label="Filter by status"
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            aria-expanded={expanded}
+            aria-controls="complaint-filters"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <SlidersHorizontal size={15} />
+            Filters {filters > 0 && "(" + filters + ")"}
+          </Button>
+          {(filters > 0 || search) && (
+            <Button size="sm" variant="ghost" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          )}
+          <p aria-live="polite" className="ml-auto text-xs text-ink-soft">
+            {loading
+              ? "Loading?"
+              : total + " " + (total === 1 ? "complaint" : "complaints")}
+          </p>
+          <div className="max-w-full w-60">
+            <Select
+              value={sortBy}
+              onChange={resetPage(setSortBy)}
+              aria-label="Sort complaints"
+            >
+              <option value="date-newest">Reported date: newest first</option>
+              <option value="date-oldest">Reported date: oldest first</option>
+              <option value="priority-high">Priority: highest first</option>
+              <option value="priority-low">Priority: lowest first</option>
+            </Select>
+          </div>
+        </div>
+        <div
+          id="complaint-filters"
+          className={
+            expanded
+              ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+              : "hidden"
+          }
         >
-          <option value="ALL">All Status</option>
-          {COMPLAINT_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {STATUS_LABELS[status]}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={categoryFilter}
-          onChange={resetPage(setCategoryFilter)}
-          aria-label="Filter by category"
-        >
-          <option value="ALL">All Categories</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={priorityFilter}
-          onChange={resetPage(setPriorityFilter)}
-          aria-label="Filter by priority"
-        >
-          <option value="ALL">All Priorities</option>
-          {PRIORITIES.map((priority) => (
-            <option key={priority} value={priority}>
-              {PRIORITY_LABELS[priority]}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={departmentFilter}
-          onChange={resetPage(setDepartmentFilter)}
-          aria-label="Filter by department"
-        >
-          <option value="ALL">All Departments</option>
-          {departments.map((department) => (
-            <option key={department.id} value={department.id}>
-              {department.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={buildingFilter}
-          onChange={resetPage(setBuildingFilter)}
-          aria-label="Filter by building"
-        >
-          <option value="ALL">All Buildings</option>
-          {buildings.map((building) => (
-            <option key={building.id} value={building.id}>
-              {building.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={sortBy}
-          onChange={resetPage(setSortBy)}
-          aria-label="Sort complaints"
-        >
-          <option value="date-newest">Reported date: newest first</option>
-          <option value="date-oldest">Reported date: oldest first</option>
-          <option value="priority-high">Priority: highest first</option>
-          <option value="priority-low">Priority: lowest first</option>
-        </Select>
+          <Select
+            value={statusFilter}
+            onChange={resetPage(setStatusFilter)}
+            aria-label="Filter by status"
+          >
+            <option value="ALL">All Status</option>
+            {COMPLAINT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {STATUS_LABELS[status]}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={categoryFilter}
+            onChange={resetPage(setCategoryFilter)}
+            aria-label="Filter by category"
+          >
+            <option value="ALL">All Categories</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={priorityFilter}
+            onChange={resetPage(setPriorityFilter)}
+            aria-label="Filter by priority"
+          >
+            <option value="ALL">All Priorities</option>
+            {PRIORITIES.map((priority) => (
+              <option key={priority} value={priority}>
+                {PRIORITY_LABELS[priority]}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={departmentFilter}
+            onChange={resetPage(setDepartmentFilter)}
+            aria-label="Filter by department"
+          >
+            <option value="ALL">All Departments</option>
+            {departments.map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={buildingFilter}
+            onChange={resetPage(setBuildingFilter)}
+            aria-label="Filter by building"
+          >
+            <option value="ALL">All Buildings</option>
+            {buildings.map((building) => (
+              <option key={building.id} value={building.id}>
+                {building.name}
+              </option>
+            ))}
+          </Select>
+        </div>
       </div>
 
       {loading ? (
@@ -394,143 +525,205 @@ export default function ComplaintManagement() {
           message="Try adjusting your search or filters."
         />
       ) : (
-        <Card>
-          <TableWrapper>
-            <THead
-              columns={[
-                { key: "id", label: "ID" },
-                { key: "title", label: "Title" },
-                { key: "reporter", label: "Student" },
-                { key: "category", label: "Category" },
-                { key: "department", label: "Department" },
-                { key: "location", label: "Location" },
-                { key: "building", label: "Building" },
-                { key: "priority", label: "Priority" },
-                { key: "status", label: "Status" },
-                { key: "assigned", label: "Assigned Staff" },
-                { key: "date", label: "Reported" },
-                { key: "actions", label: "Actions", align: "right" },
-              ]}
-            />
-            <tbody>
-              {paged.map((complaint) => {
-                const reporter = usersById.get(complaint.reportedBy);
-                const assignedStaff = staffById.get(complaint.assignedTo);
-                const building = buildingsById.get(complaint.buildingId);
-                const canAssign = OPEN_STATUSES.includes(complaint.status);
+        <Card className="@container min-w-0 overflow-hidden">
+          <table className="block w-full table-fixed text-left text-xs text-ink-soft @min-[740px]:table">
+            <thead className="hidden bg-cream @min-[740px]:table-header-group">
+              <tr className="border-b border-line">
+                <th className="px-4 py-3">Complaint</th>
+                <th className="w-[15%]">Student</th>
+                <th className="w-28">Priority</th>
+                <th className="w-32">Status</th>
+                <th className="w-[15%]">Assigned staff</th>
+                <th className="w-16">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="block divide-y divide-line @min-[740px]:table-row-group">
+              {paged.map((c) => {
+                const reporter =
+                  usersById.get(c.reportedBy)?.name || c.reportedBy || "—";
+                const staffName =
+                  staffById.get(c.assignedTo)?.name ||
+                  (c.assignedTo ? "Former staff member" : "Unassigned");
+                const department =
+                  departmentsById.get(c.departmentId)?.name || c.departmentName;
+                const building =
+                  c.buildingName ||
+                  buildingsById.get(c.buildingId)?.name ||
+                  c.buildingId;
+                const overdue = rules && evaluateComplaintSla(c, rules).overdue;
                 return (
-                  <TRow
-                    key={complaint.id}
-                    onClick={() =>
-                      navigate(`/admin/complaints/${complaint.id}`)
-                    }
+                  <tr
+                    key={c.id}
+                    className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4 hover:bg-cream/60 @min-[740px]:table-row [overflow-wrap:anywhere]"
+                    onClick={(event) => {
+                      if (!event.target.closest("button, label, select")) {
+                        navigate(
+                          "/admin/complaints/" + encodeURIComponent(c.id),
+                        );
+                      }
+                    }}
                   >
-                    <TCell className="text-xs font-medium text-teal">
-                      {complaint.id}
-                    </TCell>
-                    <TCell className="max-w-44 truncate text-sm font-medium text-ink">
-                      {complaint.title}
-                    </TCell>
-                    <TCell className="whitespace-nowrap text-xs">
-                      {reporter?.name || complaint.reportedBy || "—"}
-                    </TCell>
-                    <TCell className="text-xs">{complaint.category}</TCell>
-                    <TCell className="max-w-36 truncate text-xs">
-                      {departmentsById.get(complaint.departmentId)?.name ||
-                        complaint.departmentName ||
-                        "—"}
-                    </TCell>
-                    <TCell className="max-w-40 truncate text-xs">
-                      {complaint.location || "—"}
-                    </TCell>
-                    <TCell className="max-w-36 truncate text-xs">
-                      {complaint.buildingName ||
-                        building?.name ||
-                        complaint.buildingId ||
-                        "—"}
-                    </TCell>
-                    <TCell>
-                      <div
-                        className="flex items-center gap-2"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <PriorityBadge priority={complaint.priority} />
-                        <Select
-                          value={complaint.priority}
-                          onChange={(event) =>
-                            handlePriorityChange(complaint, event.target.value)
-                          }
-                          disabled={
-                            complaint.status === "WITHDRAWN" ||
-                            priorityLoadingId === complaint.id
-                          }
-                          className="min-w-28 px-2 py-1 text-xs"
-                          aria-label={`Set priority for ${complaint.id}`}
+                    <td className="col-start-1 row-start-1 min-w-0 @min-[740px]:p-4">
+                      <div className="mb-1 flex items-center gap-1">
+                        <span className="rounded-md bg-teal-soft px-2 py-1 font-mono text-xs font-semibold text-teal">
+                          {c.id}
+                        </span>
+                        <button
+                          type="button"
+                          className="shrink-0 cursor-pointer rounded-md p-1.5 text-ink-soft hover:bg-teal-soft hover:text-teal"
+                          aria-label={"Copy complaint ID " + c.id}
+                          title="Copy complaint ID"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(c.id);
+                              toast.success("Complaint ID copied");
+                            } catch {
+                              toast.error(
+                                "Could not copy. Select the ID and copy it manually.",
+                              );
+                            }
+                          }}
                         >
-                          {PRIORITIES.map((priority) => (
-                            <option key={priority} value={priority}>
-                              {PRIORITY_LABELS[priority]}
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="block w-full cursor-pointer text-left"
+                        aria-label={"Open details for " + c.id}
+                        onClick={() =>
+                          navigate(
+                            "/admin/complaints/" + encodeURIComponent(c.id),
+                          )
+                        }
+                      >
+                        <span className="block text-sm font-semibold text-ink hover:underline">
+                          {c.title}
+                        </span>
+                      </button>
+                      <p className="mt-1">
+                        {[c.category, department].filter(Boolean).join(" · ")}
+                      </p>
+                      <p>
+                        {[building, c.location].filter(Boolean).join(" · ")}
+                      </p>
+                      <p className="mt-1 text-xs">{formatDate(c.createdAt)}</p>
+                    </td>
+                    <td className="col-span-2 row-start-3 pr-2">
+                      <span className="font-semibold @min-[740px]:hidden">
+                        Student ?{" "}
+                      </span>
+                      {reporter}
+                    </td>
+                    <td className="col-start-1 row-start-2">
+                      <label
+                        className={
+                          "relative inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-medium focus-within:ring-2 focus-within:ring-teal " +
+                          PRIORITY_COLORS[c.priority]
+                        }
+                      >
+                        {PRIORITY_LABELS[c.priority]}
+                        {c.status !== "WITHDRAWN" && <ChevronDown size={13} />}
+                        <select
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
+                          value={c.priority}
+                          disabled={
+                            c.status === "WITHDRAWN" ||
+                            priorityLoadingId !== null
+                          }
+                          aria-label={"Set priority for " + c.id}
+                          onChange={(e) =>
+                            handlePriorityChange(c, e.target.value)
+                          }
+                        >
+                          {PRIORITIES.map((p) => (
+                            <option key={p} value={p}>
+                              {PRIORITY_LABELS[p]}
                             </option>
                           ))}
-                        </Select>
-                      </div>
-                    </TCell>
-                    <TCell>
-                      <StatusBadge status={complaint.status} />
-                    </TCell>
-                    <TCell className="max-w-36 truncate text-xs">
-                      {assignedStaff?.name ||
-                        (complaint.assignedTo
-                          ? "Former staff member"
-                          : "Unassigned")}
-                    </TCell>
-                    <TCell className="whitespace-nowrap text-xs text-ink-soft/60">
-                      {formatDate(complaint.createdAt)}
-                    </TCell>
-                    <TCell align="right">
-                      <div
-                        className="flex items-center justify-end gap-1"
-                        onClick={(event) => event.stopPropagation()}
+                        </select>
+                      </label>
+                    </td>
+                    <td className="col-start-2 row-start-2">
+                      <StatusBadge status={c.status} />
+                      {overdue && (
+                        <span className="mt-1 flex items-center gap-1 font-semibold text-red-700">
+                          <AlertTriangle size={13} />
+                          Overdue
+                        </span>
+                      )}
+                    </td>
+                    <td className="col-span-2 row-start-4 pr-2">
+                      <span className="font-semibold @min-[740px]:hidden">
+                        Assigned staff ?{" "}
+                      </span>
+                      {staffName}
+                    </td>
+                    <td className="col-start-2 row-start-1 self-start text-right @min-[740px]:text-center">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-haspopup="dialog"
+                        aria-label={"Actions for " + c.id}
+                        onClick={() => setActionId(c.id)}
                       >
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            navigate(`/admin/complaints/${complaint.id}`)
-                          }
-                          aria-label={`Open details for ${complaint.id}`}
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={!canAssign}
-                          onClick={() => openAssignModal(complaint)}
-                          aria-label={`${complaint.assignedTo ? "Reassign" : "Assign"} ${complaint.id}`}
-                          title={
-                            canAssign
-                              ? "Assign or reassign staff"
-                              : "Only open complaints can be assigned"
-                          }
-                        >
-                          <UserCheck className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </TCell>
-                  </TRow>
+                        <EllipsisVertical size={17} />
+                      </Button>
+                    </td>
+                  </tr>
                 );
               })}
             </tbody>
-          </TableWrapper>
-          <Pagination
-            page={page}
-            pageCount={pageCount}
-            onPageChange={setPage}
+          </table>
+          <DirectoryPagination
+            noun="complaint"
+            current={page}
+            pages={pageCount}
+            total={total}
+            size={size}
+            setSize={setSize}
+            setPage={setPage}
           />
         </Card>
       )}
-
+      {action && (
+        <Modal
+          open
+          onClose={() => setActionId(null)}
+          size="sm"
+          title={"Complaint " + action.id}
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+              {action.title}
+            </p>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                navigate("/admin/complaints/" + encodeURIComponent(action.id))
+              }
+            >
+              <Eye size={16} />
+              View details
+            </Button>
+            <Button
+              disabled={!OPEN_STATUSES.includes(action.status)}
+              onClick={() => {
+                setActionId(null);
+                openAssignModal(action);
+              }}
+            >
+              <UserCheck size={16} />
+              {action.assignedTo ? "Reassign staff" : "Assign staff"}
+            </Button>
+            {!OPEN_STATUSES.includes(action.status) && (
+              <p className="text-xs text-ink-soft">
+                Only open complaints can be assigned.
+              </p>
+            )}
+          </div>
+        </Modal>
+      )}
       <Modal
         open={Boolean(assignTarget)}
         onClose={closeAssignModal}

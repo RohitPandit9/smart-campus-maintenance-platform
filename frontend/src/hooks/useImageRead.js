@@ -25,6 +25,10 @@ export default function useImageRead(maxMB = 5) {
   function read(event, onReady, onError) {
     const files = Array.from(event.currentTarget.files || []);
     event.currentTarget.value = "";
+    readFiles(files, onReady, onError);
+  }
+
+  function readFiles(files, onReady, onError) {
     if (!files.length) return;
     cancel();
     const [file] = files;
@@ -65,5 +69,5 @@ export default function useImageRead(maxMB = 5) {
       reader.onerror();
     }
   }
-  return { read, reading, cancel };
+  return { read, readFiles, reading, cancel };
 }

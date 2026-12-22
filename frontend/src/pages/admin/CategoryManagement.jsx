@@ -1,11 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { ClipboardList, Layers3, Pencil, Plus, Search } from "lucide-react";
+import {
+  ClipboardList,
+  Layers3,
+  Pencil,
+  Plus,
+  Search,
+  CircleCheck,
+  CircleMinus,
+  LayoutGrid,
+  List,
+  EllipsisVertical,
+} from "lucide-react";
 import toast from "react-hot-toast";
 import adminApi from "../../services/api/adminApi";
 import useAsync from "../../hooks/useAsync";
 import PageHeader from "../../components/ui/PageHeader.jsx";
 import Button from "../../components/ui/Button.jsx";
-import Card, { CardBody } from "../../components/ui/Card.jsx";
+import Card from "../../components/ui/Card.jsx";
+import StatCard from "../../components/ui/StatCard.jsx";
 import { Badge } from "../../components/ui/Badge.jsx";
 import {
   FormField,
@@ -34,6 +46,13 @@ export default function CategoryManagement() {
   } = useAsync(() => adminApi.getDepartments(), []);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [sort, setSort] = useState("asc");
+  const [list, setList] = useState(false);
+  const [dialog, setDialog] = useState(null);
+  const selected = categories?.find((category) => category.id === dialog?.id);
+  const activeCount =
+    categories?.filter((category) => category.active).length ?? 0;
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({
@@ -63,22 +82,35 @@ export default function CategoryManagement() {
   );
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return (categories || []).filter((category) => {
-      const searchable =
-        `${category.name} ${category.description || ""} ${category.departmentName || ""}`.toLowerCase();
-      if (normalized && !searchable.includes(normalized)) return false;
-      if (statusFilter === "ACTIVE" && !category.active) return false;
-      if (statusFilter === "INACTIVE" && category.active) return false;
-      return true;
-    });
-  }, [categories, query, statusFilter]);
+    return (categories || [])
+      .filter((category) => {
+        const searchable =
+          `${category.name} ${category.description || ""} ${category.departmentName || ""}`.toLowerCase();
+        if (normalized && !searchable.includes(normalized)) return false;
+        if (departmentFilter && category.departmentId !== departmentFilter)
+          return false;
+        if (statusFilter === "ACTIVE" && !category.active) return false;
+        if (statusFilter === "INACTIVE" && category.active) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          a.name.localeCompare(b.name, "en", {
+            numeric: true,
+            sensitivity: "base",
+          }) * (sort === "asc" ? 1 : -1),
+      );
+  }, [categories, query, statusFilter, departmentFilter, sort]);
 
   function openAdd() {
     setEditing(null);
     setForm({
       name: "",
       description: "",
-      departmentId: activeDepartments[0]?.id || "",
+      departmentId:
+        activeDepartments.find((d) => d.id === departmentFilter)?.id ||
+        activeDepartments[0]?.id ||
+        "",
     });
     setModalOpen(true);
   }
@@ -156,8 +188,32 @@ export default function CategoryManagement() {
         }
       />
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-        <div className="relative min-w-0">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatCard
+          icon={Layers3}
+          label="Total categories"
+          value={categories?.length ?? 0}
+        />
+        <StatCard
+          icon={CircleCheck}
+          label="Active"
+          value={activeCount}
+          tone="green"
+        />
+        <StatCard
+          icon={CircleMinus}
+          label="Inactive"
+          value={(categories?.length ?? 0) - activeCount}
+          tone="slate"
+        />
+      </div>
+      {!activeDepartments.length && (
+        <p className="text-sm text-ink-soft">
+          Activate a department before adding a category.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 [&>select]:w-auto [&>select]:max-w-full">
+        <div className="relative min-w-0 grow basis-56">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft/50" />
           <TextInput
             value={query}
@@ -168,6 +224,19 @@ export default function CategoryManagement() {
           />
         </div>
         <Select
+          aria-label="Filter by department"
+          value={departmentFilter}
+          onChange={(e) => setDepartmentFilter(e.target.value)}
+        >
+          <option value="">All departments</option>
+          {departments?.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+              {!d.active ? " (inactive)" : ""}
+            </option>
+          ))}
+        </Select>
+        <Select
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
           aria-label="Filter by category status"
@@ -176,6 +245,41 @@ export default function CategoryManagement() {
           <option value="ACTIVE">Active</option>
           <option value="INACTIVE">Inactive</option>
         </Select>
+        <Select
+          aria-label="Sort categories"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+        >
+          <option value="asc">Name A–Z</option>
+          <option value="desc">Name Z–A</option>
+        </Select>
+        <div className="flex rounded-lg border border-line bg-white p-1">
+          {[LayoutGrid, List].map((Icon, i) => (
+            <Button
+              key={i}
+              size="sm"
+              variant={list === Boolean(i) ? "primary" : "ghost"}
+              aria-label={i ? "List view" : "Grid view"}
+              aria-pressed={list === Boolean(i)}
+              onClick={() => setList(Boolean(i))}
+            >
+              <Icon size={16} />
+            </Button>
+          ))}
+        </div>
+        {(query || departmentFilter || statusFilter !== "ALL") && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setQuery("");
+              setStatusFilter("ALL");
+              setDepartmentFilter("");
+            }}
+          >
+            Clear filters
+          </Button>
+        )}
       </div>
 
       {filtered.length === 0 ? (
@@ -186,75 +290,160 @@ export default function CategoryManagement() {
           }
           message={
             categories?.length
-              ? "Try changing your search or status filter."
+              ? "Try changing your search or clearing the filters."
               : "Create a category and map it to an active department."
           }
         />
       ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+        <div
+          className={
+            list
+              ? "space-y-3"
+              : "grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3"
+          }
+        >
           {filtered.map((category) => (
-            <Card key={category.id} className="min-w-0 overflow-hidden">
-              <CardBody>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-soft text-teal">
-                      <Layers3 className="h-5 w-5" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-semibold text-ink">
-                          {category.name}
-                        </h3>
-                        <Badge
-                          className={
-                            category.active
-                              ? "border-green-200 bg-green-50 text-green-700"
-                              : "border-slate-200 bg-slate-100 text-slate-600"
-                          }
-                        >
-                          {category.active ? "ACTIVE" : "INACTIVE"}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-xs text-ink-soft">
-                        {category.description || "No description provided."}
-                      </p>
-                    </div>
+            <Card
+              key={category.id}
+              className={
+                "flex min-w-0 gap-4 p-4 transition hover:border-teal/40 hover:shadow-md " +
+                (list ? "flex-col md:flex-row md:items-center" : "flex-col")
+              }
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start gap-3">
+                  <Layers3
+                    className="shrink-0 rounded-lg bg-teal-soft p-2 text-teal"
+                    size={36}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="mb-1 line-clamp-2 text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+                      {category.name}
+                    </h3>
+                    <Badge
+                      className={
+                        category.active
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-slate-200 bg-slate-100 text-slate-600"
+                      }
+                    >
+                      {category.active ? "Active" : "Inactive"}
+                    </Badge>
                   </div>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => openEdit(category)}
-                    aria-label={`Edit ${category.name}`}
+                    aria-label={"Actions for " + category.name}
+                    aria-haspopup="dialog"
+                    onClick={() => setDialog({ id: category.id })}
                   >
-                    <Pencil className="h-3.5 w-3.5" />
+                    <EllipsisVertical size={17} />
                   </Button>
                 </div>
-
-                <div className="mt-4 grid grid-cols-1 gap-2 border-t border-line/60 pt-3 text-xs text-ink-soft sm:grid-cols-2 sm:gap-3">
-                  <p className="break-words">Department: {category.departmentName || "Unavailable"}</p>
-                  <div className="flex items-center gap-2">
-                    <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-                    {category.complaintCount} complaints
-                  </div>
-                  <p>Created: {formatDate(category.createdAt)}</p>
-                  <p>Updated: {formatDate(category.updatedAt)}</p>
-                </div>
-
-                <div className="mt-4 flex justify-end">
-                  <Button
-                    variant={category.active ? "danger" : "secondary"}
-                    size="sm"
-                    onClick={() => setToggleTarget(category)}
-                  >
-                    {category.active ? "Deactivate" : "Activate"}
-                  </Button>
-                </div>
-              </CardBody>
+                <p className="mt-3 line-clamp-2 text-sm text-ink-soft [overflow-wrap:anywhere]">
+                  {category.description || "No description provided."}
+                </p>
+              </div>
+              <div
+                className={
+                  "flex min-w-0 gap-2 text-xs text-ink-soft " +
+                  (list
+                    ? "flex-col md:w-44"
+                    : "flex-wrap items-center justify-between")
+                }
+              >
+                <span
+                  className="min-w-0 truncate"
+                  title={category.departmentName}
+                >
+                  {" "}
+                  {category.departmentName || "Department unavailable"}
+                </span>
+                <span className="flex items-center gap-1">
+                  <ClipboardList size={14} />
+                  {category.complaintCount ?? 0}{" "}
+                  {category.complaintCount === 1 ? "complaint" : "complaints"}
+                </span>
+              </div>
+              <div
+                className={
+                  "flex items-center justify-between gap-3 " +
+                  (list ? "" : "border-t border-line pt-3")
+                }
+              >
+                <button
+                  type="button"
+                  className="cursor-pointer text-sm font-semibold text-teal hover:underline"
+                  onClick={() => setDialog({ id: category.id, details: true })}
+                >
+                  View details
+                </button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={"Edit " + category.name}
+                  onClick={() => openEdit(category)}
+                >
+                  <Pencil size={14} />
+                  Edit
+                </Button>
+              </div>
             </Card>
           ))}
         </div>
       )}
-
+      {selected && (
+        <Modal
+          open
+          size="sm"
+          title={dialog.details ? "Category details" : "Category actions"}
+          onClose={() => setDialog(null)}
+        >
+          <div className="flex flex-col gap-3 text-sm text-ink-soft [overflow-wrap:anywhere]">
+            <strong className="text-ink">{selected.name}</strong>
+            {dialog.details ? (
+              <>
+                <p className="whitespace-pre-wrap">
+                  {selected.description || "No description provided."}
+                </p>
+                <p>Department: {selected.departmentName || "Unavailable"}</p>
+                <p>Status: {selected.active ? "Active" : "Inactive"}</p>
+                <p>Complaints: {selected.complaintCount ?? 0}</p>
+                <p>Created: {formatDate(selected.createdAt)}</p>
+                <p>Updated: {formatDate(selected.updatedAt)}</p>
+              </>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => setDialog({ ...dialog, details: true })}
+              >
+                View details
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDialog(null);
+                openEdit(selected);
+              }}
+            >
+              Edit category
+            </Button>
+            {!dialog.details && (
+              <Button
+                variant="ghost"
+                className={selected.active ? "text-red-600" : ""}
+                onClick={() => {
+                  setDialog(null);
+                  setToggleTarget(selected);
+                }}
+              >
+                {selected.active ? "Deactivate" : "Activate"}
+              </Button>
+            )}
+          </div>
+        </Modal>
+      )}
       <Modal
         open={modalOpen}
         onClose={() => !formLoading && setModalOpen(false)}
