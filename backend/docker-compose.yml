@@ -13,7 +13,11 @@ services:
       DB_MIGRATION_USERNAME: ${DB_MIGRATION_USERNAME:?DB_MIGRATION_USERNAME must be set in .env}
       DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD must be set in .env}
     ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
-    volumes: ["campuscare_mysql_data:/var/lib/mysql", "./docker/init:/docker-entrypoint-initdb.d:ro"]
+    volumes: ["campuscare_mysql_data:/var/lib/mysql"]
+    configs:
+      - source: mysql_init_privileges
+        target: /docker-entrypoint-initdb.d/01-privileges.sh
+        mode: 0555
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u\"$$MYSQL_USER\" --silent"]
       interval: 10s
@@ -47,3 +51,18 @@ services:
     ports: ["127.0.0.1:8080:8080"]
 volumes:
   campuscare_mysql_data:
+configs:
+  mysql_init_privileges:
+    content: |
+      #!/bin/sh
+      set -e
+      mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" <<EOSQL
+      CREATE USER IF NOT EXISTS '$${DB_MIGRATION_USERNAME}'@'%' IDENTIFIED BY '$${DB_MIGRATION_PASSWORD}';
+      GRANT ALL PRIVILEGES ON \`$${MYSQL_DATABASE}\`.* TO '$${DB_MIGRATION_USERNAME}'@'%';
+      REVOKE ALL PRIVILEGES ON \`$${MYSQL_DATABASE}\`.* FROM '$${MYSQL_USER}'@'%';
+      GRANT SELECT, INSERT, UPDATE, DELETE ON \`$${MYSQL_DATABASE}\`.* TO '$${MYSQL_USER}'@'%';
+      EOSQL
+      mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" -N -e "SELECT COUNT(*) FROM mysql.user WHERE user='root' AND host='%';" | grep -q '^1$$' && \
+        mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" -e "DROP USER 'root'@'%';" || true
+      mysql -uroot -p"$${MYSQL_ROOT_PASSWORD}" -e "FLUSH PRIVILEGES;"
+      echo "campuscare init: migration + runtime privileges applied"
