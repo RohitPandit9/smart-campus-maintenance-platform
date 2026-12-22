@@ -7,7 +7,7 @@ A full-stack campus maintenance management platform where **Students** report is
 - **Frontend:** React 18, Vite, Tailwind CSS v4, React Router, Axios, Recharts, Lucide React
 - **Backend:** Java 21, Spring Boot 4.2.0, Spring Security (JWT + rotating refresh tokens), Spring Data JPA, Flyway, Spring AI 2.1.0 (Ollama / OpenAI optional)
 - **Database:** MySQL 8.4 (InnoDB)
-- **Image Storage:** Cloudinary (optional; local storage supported in `demo` profile)
+- **Image Storage:** Cloudinary (optional)
 
 ## Project Structure
 
@@ -36,7 +36,6 @@ Copy the example environment files and fill in your own secrets (never commit re
   - Required: `DB_USERNAME`, `DB_PASSWORD`, `DB_MIGRATION_USERNAME`, `DB_MIGRATION_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `JWT_SECRET` (at least 32 random bytes), `CORS_ALLOWED_ORIGINS`
   - Optional first admin (created only when `users` table is empty): `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (12+ chars), `BOOTSTRAP_ADMIN_NAME`
   - Optional image storage: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
-  - Keep `DEMO_USERS_ENABLED=false` in production
 - **Frontend:** copy `frontend/.env.example` → `frontend/.env`
   - `VITE_USE_MOCK_API=false`
   - `VITE_API_BASE_URL=http://127.0.0.1:18080/api` (or your backend `/api` URL)
@@ -83,7 +82,6 @@ mvn clean package
 
 ```powershell
 cd frontend
-npm run build:local   # local demo build (dist-local/)
 npm run build         # production build (requires public HTTPS DNS VITE_API_BASE_URL)
 ```
 
