@@ -70,14 +70,13 @@ npm run dev
 
 Open `http://localhost:5173`.
 
-## Build & Test Commands
+## Build Commands
 
 ### Backend
 
 ```powershell
 cd backend
-mvn clean test
-mvn -DskipTests package
+mvn clean package
 ```
 
 ### Frontend
