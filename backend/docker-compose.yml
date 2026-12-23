@@ -12,19 +12,19 @@ services:
       # P7-002: dedicated migration account (DDL) and runtime account (DML only, narrowed by the init script).
       DB_MIGRATION_USERNAME: ${DB_MIGRATION_USERNAME:?DB_MIGRATION_USERNAME must be set in .env}
       DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD must be set in .env}
-    ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
-    volumes: ["campuscare_mysql_data:/var/lib/mysql"]
+    ports: [ "127.0.0.1:${MYSQL_PORT:-3306}:3306" ]
+    volumes: [ "campuscare_mysql_data:/var/lib/mysql" ]
     configs:
       - source: mysql_init_privileges
         target: /docker-entrypoint-initdb.d/01-privileges.sh
-        mode: 0555
+        mode: "0555"
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u\"$$MYSQL_USER\" --silent"]
+      test: [ "CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u\"$$MYSQL_USER\" --silent" ]
       interval: 10s
       timeout: 5s
       retries: 10
   backend:
-    profiles: ["full"]
+    profiles: [ "full" ]
     build: .
     container_name: campuscare-backend
     depends_on:
@@ -48,7 +48,19 @@ services:
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
-    ports: ["127.0.0.1:8080:8080"]
+    ports: [ "127.0.0.1:8080:8080" ]
+  frontend:
+    profiles: [ "full" ]
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: campuscare-frontend
+    depends_on:
+      - backend
+    environment:
+      VITE_USE_MOCK_API: "false"
+      VITE_API_BASE_URL: http://localhost:8080/api
+    ports: [ "127.0.0.1:5173:5173" ]
 volumes:
   campuscare_mysql_data:
 configs:
