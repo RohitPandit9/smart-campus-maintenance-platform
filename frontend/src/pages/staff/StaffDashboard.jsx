@@ -1,14 +1,15 @@
 import useImageRead, { IMAGE_ACCEPT } from "../../hooks/useImageRead";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ClipboardList,
   Clock,
   Loader2,
   CheckCircle2,
   AlertTriangle,
-  Wrench,
-  Filter,
+  Search,
+  SlidersHorizontal,
+  EllipsisVertical,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import dashboardApi from "../../services/api/dashboardApi";
@@ -28,22 +29,58 @@ import Button from "../../components/ui/Button.jsx";
 import Card, { CardHeader, CardBody } from "../../components/ui/Card.jsx";
 import StatCard from "../../components/ui/StatCard.jsx";
 import { StatusBadge, PriorityBadge } from "../../components/ui/Badge.jsx";
-import { Select } from "../../components/ui/FormField.jsx";
-import {
-  TableWrapper,
-  THead,
-  TRow,
-  TCell,
-} from "../../components/ui/Table.jsx";
+import { Select, TextInput } from "../../components/ui/FormField.jsx";
+import DirectoryPagination from "../../components/ui/DirectoryPagination";
+import { evaluateComplaintSla } from "../../utils/sla";
 import { SkeletonStats, SkeletonList } from "../../components/ui/Skeleton.jsx";
 import EmptyState from "../../components/ui/EmptyState.jsx";
 import Modal from "../../components/ui/Modal.jsx";
 import { TextArea, FormField } from "../../components/ui/FormField.jsx";
-import { formatDate, timeAgo } from "../../utils/date";
+import { formatDate } from "../../utils/date";
 
-const STATUS_FILTERS = ["ALL", ...OPEN_STATUSES, "RESOLVED"];
+function Deadline({ complaint, rules, now }) {
+  if (!OPEN_STATUSES.includes(complaint.status)) return null;
+  const sla = evaluateComplaintSla(complaint, rules, now);
+  const ms = sla.remainingTimeMs;
+  if (ms == null)
+    return <span className="text-xs text-ink-soft">SLA unavailable</span>;
+  const minutes = Math.ceil(Math.abs(ms) / 60000);
+  const duration =
+    minutes < 60
+      ? minutes + "m"
+      : Math.floor(minutes / 60) + "h " + (minutes % 60) + "m";
+  const target =
+    sla.remainingAcknowledgementMs != null ? "Acknowledgement" : "Resolution";
+  return (
+    <p
+      className={
+        "mt-1 text-xs " +
+        (sla.overdue ? "font-semibold text-red-700" : "text-teal")
+      }
+    >
+      {ms < 0
+        ? target + " overdue by " + duration
+        : (sla.overdue ? "Acknowledgement late · " : "") +
+          target +
+          " due " +
+          (ms === 0 ? "now" : "in " + duration)}
+    </p>
+  );
+}
 
-export default function StaffDashboard() {
+const paths = {
+  assigned: "/staff",
+  all: "/staff/tasks",
+  unassigned: "/staff/unassigned",
+  resolved: "/staff/completed",
+};
+const headings = {
+  assigned: "Active Tasks",
+  all: "My Tasks",
+  unassigned: "Unassigned Tasks",
+  resolved: "Completed Tasks",
+};
+export default function StaffDashboard({ view: activeView = "assigned" }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { data, loading, error, reload, setData } = useAsync(
@@ -78,10 +115,14 @@ export default function StaffDashboard() {
     };
   }, [reload, reloadCategories]);
 
-  const [activeView, setActiveView] = useState("assigned");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [categoryFilter, setCategoryFilter] = useState("ALL");
-  const [priorityFilter, setPriorityFilter] = useState("ALL");
+  const [params, setParams] = useSearchParams();
+  const [expanded, setExpanded] = useState(false);
+  const statusFilter = params.get("status") || "ALL";
+  const categoryFilter = params.get("category") || "ALL";
+  const priorityFilter = params.get("priority") || "ALL";
+  const filterCount = [statusFilter, categoryFilter, priorityFilter].filter(
+    (v) => v !== "ALL",
+  ).length;
   const [claimingId, setClaimingId] = useState(null);
 
   // Action modal state
@@ -98,12 +139,39 @@ export default function StaffDashboard() {
     ["RESOLVED", "VERIFIED"].includes(c.status),
   );
   const unassigned = data?.unassigned || [];
-  const viewComplaints =
-    activeView === "unassigned"
-      ? unassigned
-      : activeView === "resolved"
-        ? resolved
-        : assignedOpen;
+  const search = params.get("q") || "";
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(10);
+  const [menuId, setMenuId] = useState(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (loading || actionComplaint || claimingId || menuId) return;
+    function refresh() {
+      if (document.visibilityState !== "visible") return;
+      setNow(Date.now());
+      reload();
+      reloadCategories();
+    }
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loading, actionComplaint, claimingId, menuId, reload, reloadCategories]);
+  useEffect(() => {
+    setExpanded(false);
+    setPage(1);
+    setMenuId(null);
+  }, [activeView]);
+  const queues = {
+    assigned: assignedOpen,
+    unassigned,
+    resolved,
+    all: assigned,
+  };
+  const viewComplaints = queues[activeView];
+  const query = search.trim().toLowerCase();
   const filtered = viewComplaints.filter((c) => {
     if (statusFilter !== "ALL" && c.status !== statusFilter) return false;
     if (
@@ -113,8 +181,41 @@ export default function StaffDashboard() {
     )
       return false;
     if (priorityFilter !== "ALL" && c.priority !== priorityFilter) return false;
-    return true;
+    return (
+      !query ||
+      [
+        c.id,
+        c.title,
+        c.location,
+        c.buildingName,
+        c.category,
+        c.departmentName,
+      ].some((v) => v?.toLowerCase().includes(query))
+    );
   });
+  const pages = Math.ceil(filtered.length / size);
+  const current = Math.min(page, pages) || 1;
+  const visible = filtered.slice((current - 1) * size, current * size);
+  const target = visible.find((c) => c.id === menuId);
+  function chooseQueue(view, status = "ALL") {
+    navigate(paths[view] + (status === "ALL" ? "" : "?status=" + status));
+    setExpanded(false);
+    setPage(1);
+  }
+  function change(key) {
+    return (event) => {
+      const next = new URLSearchParams(params);
+      const value = event.target.value;
+      if (!value || (key !== "q" && value === "ALL")) next.delete(key);
+      else next.set(key, value);
+      setParams(next, { replace: true });
+      setPage(1);
+    };
+  }
+  function runAction(type) {
+    setMenuId(null);
+    openAction(target, type);
+  }
 
   async function handleClaim(complaint) {
     setClaimingId(complaint.id);
@@ -124,11 +225,6 @@ export default function StaffDashboard() {
         if (!current || current.assigned.some((item) => item.id === claimed.id))
           return current;
 
-        const priorityDistribution = current.priorityDistribution.map((item) =>
-          item.priority === claimed.priority
-            ? { ...item, count: item.count + 1 }
-            : item,
-        );
         return {
           ...current,
           assigned: [claimed, ...current.assigned].sort(
@@ -144,7 +240,6 @@ export default function StaffDashboard() {
               current.counts.pending + (claimed.status === "ASSIGNED" ? 1 : 0),
             unassigned: Math.max(0, current.counts.unassigned - 1),
           },
-          priorityDistribution,
         };
       });
       toast.success(`${claimed.id} claimed and assigned to you.`);
@@ -199,7 +294,7 @@ export default function StaffDashboard() {
     imageRead.cancel();
     setActionComplaint(complaint);
     setActionType(type);
-    setActionNote("");
+    setActionNote(type === "status" ? "IN_PROGRESS" : "");
     setResolutionEvidence([]);
     setEvidenceError("");
   }
@@ -216,7 +311,7 @@ export default function StaffDashboard() {
     );
   }
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="space-y-6">
         <SkeletonStats count={5} />
@@ -225,7 +320,7 @@ export default function StaffDashboard() {
     );
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <Card>
         <CardBody className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -240,132 +335,160 @@ export default function StaffDashboard() {
     );
   }
 
-  const { counts, priorityDistribution } = data;
+  const { counts } = data;
+  const hasFilters = Boolean(search || filterCount);
+  const offerUnassigned =
+    !hasFilters &&
+    activeView !== "unassigned" &&
+    activeView !== "resolved" &&
+    unassigned.length > 0;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Welcome, ${user?.name?.split(" ")[0] || "Staff"}`}
-        description="Manage your assigned maintenance tasks."
+        title={
+          activeView === "assigned"
+            ? `Welcome, ${user?.name?.split(" ")[0] || "Staff"}`
+            : headings[activeView]
+        }
+        description={
+          activeView === "assigned"
+            ? "Manage your assigned maintenance tasks."
+            : undefined
+        }
       />
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-        <StatCard
-          icon={ClipboardList}
-          label="Assigned"
-          value={counts.assigned}
-          tone="teal"
-        />
-        <StatCard
-          icon={Loader2}
-          label="In Progress"
-          value={counts.inProgress}
-          tone="amber"
-        />
-        <StatCard
-          icon={Clock}
-          label="Pending"
-          value={counts.pending}
-          tone="blue"
-        />
-        <StatCard
-          icon={CheckCircle2}
-          label="Resolved"
-          value={counts.resolved}
-          tone="green"
-        />
-        <StatCard
-          icon={AlertTriangle}
-          label="Unassigned"
-          value={counts.unassigned}
-          tone="purple"
-        />
-      </div>
-
-      {/* Complaint views */}
-      <Card>
-        <CardHeader
-          title="Complaints"
-          subtitle={`${filtered.length} of ${viewComplaints.length} shown`}
-        />
-
-        <CardBody className="space-y-4">
-          <div
-            className="flex flex-wrap gap-2"
-            role="tablist"
-            aria-label="Complaint queues"
+      {error && (
+        <div role="alert" className="text-sm text-ink-soft">
+          Showing saved results. Refresh failed.{" "}
+          <Button size="sm" variant="ghost" onClick={reload}>
+            Retry
+          </Button>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        {[
+          [
+            "Total Assigned",
+            counts.assigned,
+            "all",
+            "ALL",
+            ClipboardList,
+            "teal",
+          ],
+          ["Pending", counts.pending, "assigned", "ASSIGNED", Clock, "amber"],
+          [
+            "In Progress",
+            counts.inProgress,
+            "assigned",
+            "IN_PROGRESS",
+            Loader2,
+            "blue",
+          ],
+          [
+            "Resolved",
+            counts.resolved,
+            "resolved",
+            "ALL",
+            CheckCircle2,
+            "green",
+          ],
+          [
+            "Unassigned",
+            counts.unassigned,
+            "unassigned",
+            "ALL",
+            AlertTriangle,
+            "purple",
+          ],
+        ].map(([label, count, view, status, Icon, tone]) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={activeView === view && statusFilter === status}
+            className="cursor-pointer rounded-xl aria-pressed:ring-2 aria-pressed:ring-teal aria-pressed:[&>div]:bg-teal-soft text-left [&>div]:h-full hover:[&>div]:border-teal max-sm:[&>div]:flex-col max-sm:[&>div]:items-start max-sm:[&>div]:p-3 max-sm:[&>div]:gap-2"
+            onClick={() => chooseQueue(view, status)}
           >
-            {[
-              {
-                id: "assigned",
-                label: "Assigned to Me",
-                count: assignedOpen.length,
-              },
-              {
-                id: "unassigned",
-                label: "Unassigned Complaints",
-                count: unassigned.length,
-              },
-              {
-                id: "resolved",
-                label: "Resolved Complaints",
-                count: resolved.length,
-              },
-            ].map((view) => (
-              <Button
-                key={view.id}
-                type="button"
-                role="tab"
-                aria-selected={activeView === view.id}
-                variant={activeView === view.id ? "primary" : "secondary"}
-                onClick={() => {
-                  setActiveView(view.id);
-                  setStatusFilter("ALL");
-                }}
-              >
-                {view.label} ({view.count})
-              </Button>
-            ))}
+            <StatCard icon={Icon} label={label} value={count} tone={tone} />
+          </button>
+        ))}
+      </div>
+      <Card className="@container min-w-0 overflow-hidden">
+        <CardHeader
+          title={
+            (activeView === "assigned" ? headings[activeView] : "Complaints") +
+            " (" +
+            filtered.length +
+            ")"
+          }
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-expanded={expanded}
+              aria-controls="staff-filters"
+              onClick={() => setExpanded(!expanded)}
+            >
+              <SlidersHorizontal size={15} />
+              Filters{filterCount > 0 ? " (" + filterCount + ")" : ""}
+            </Button>
+          }
+        />
+        <CardBody className="space-y-3">
+          <div className="relative">
+            <Search
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-soft"
+            />
+            <TextInput
+              className="pl-9"
+              aria-label="Search complaints"
+              placeholder="Search by ID, title or location"
+              value={search}
+              onChange={change("q")}
+            />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Filter className="h-4 w-4 text-slate-400" aria-hidden="true" />
-            {activeView !== "resolved" && (
-              <Select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-8 w-auto text-xs"
-                aria-label="Filter by status"
-              >
-                <option value="ALL">All Status</option>
-                {STATUS_FILTERS.filter((s) => s !== "ALL").map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_LABELS[s] || s}
-                  </option>
-                ))}
-              </Select>
-            )}
+          <div
+            id="staff-filters"
+            className={
+              expanded ? "grid min-w-0 gap-2 sm:grid-cols-3" : "hidden"
+            }
+          >
+            <Select
+              value={statusFilter}
+              onChange={change("status")}
+              aria-label="Filter by status"
+            >
+              <option value="ALL">All statuses</option>
+              {[
+                ...new Set([
+                  ...viewComplaints.map((c) => c.status),
+                  ...(statusFilter === "ALL" ? [] : [statusFilter]),
+                ]),
+              ].map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABELS[s] || s}
+                </option>
+              ))}
+            </Select>
             <Select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-8 w-auto text-xs"
+              onChange={change("category")}
               aria-label="Filter by category"
             >
-              <option value="ALL">All Categories</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
+              <option value="ALL">All categories</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
                 </option>
               ))}
             </Select>
             <Select
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              className="h-8 w-auto text-xs"
+              onChange={change("priority")}
               aria-label="Filter by priority"
             >
-              <option value="ALL">All Priority</option>
+              <option value="ALL">All priorities</option>
               {PRIORITIES.map((p) => (
                 <option key={p} value={p}>
                   {PRIORITY_LABELS[p]}
@@ -373,164 +496,181 @@ export default function StaffDashboard() {
               ))}
             </Select>
           </div>
+          {hasFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => chooseQueue(activeView)}
+            >
+              Clear filters
+            </Button>
+          )}
         </CardBody>
-
-        {filtered.length === 0 ? (
-          <CardBody className="pt-0">
-            <EmptyState
-              icon={activeView === "resolved" ? CheckCircle2 : ClipboardList}
-              title={
-                viewComplaints.length === 0
-                  ? activeView === "unassigned"
-                    ? "No unassigned complaints"
-                    : activeView === "resolved"
-                      ? "No resolved complaints yet"
-                      : "No complaints assigned to you"
-                  : "No complaints match your filters"
-              }
-              message={
-                viewComplaints.length === 0
-                  ? activeView === "unassigned"
-                    ? "New complaints for your department will appear here."
-                    : "Complaints in this view will appear here when available."
-                  : "Try adjusting the filters."
-              }
-            />
-          </CardBody>
+        {!filtered.length ? (
+          <EmptyState
+            className="rounded-none border-0 border-t shadow-none"
+            icon={ClipboardList}
+            title={
+              hasFilters
+                ? "No matching tasks"
+                : {
+                    assigned: "No active tasks assigned",
+                    unassigned: "No unassigned tasks",
+                    resolved: "No completed tasks yet",
+                    all: "No tasks assigned yet",
+                  }[activeView]
+            }
+            message={
+              hasFilters
+                ? "Try changing your search or filters."
+                : offerUnassigned
+                  ? "Your department has tasks available to claim."
+                  : activeView === "resolved"
+                    ? "Resolved and verified tasks will appear here."
+                    : "New tasks will appear here automatically."
+            }
+            action={
+              offerUnassigned && (
+                <Button size="sm" onClick={() => chooseQueue("unassigned")}>
+                  View unassigned tasks
+                </Button>
+              )
+            }
+          />
         ) : (
-          <TableWrapper>
-            <THead
-              columns={[
-                { key: "id", label: "ID" },
-                { key: "title", label: "Title" },
-                { key: "category", label: "Category" },
-                { key: "department", label: "Department" },
-                { key: "location", label: "Location" },
-                { key: "priority", label: "Priority" },
-                { key: "status", label: "Status" },
-                { key: "reported", label: "Reported" },
-                ...(activeView === "unassigned" || activeView === "assigned"
-                  ? [{ key: "actions", label: "Actions", align: "right" }]
-                  : []),
-              ]}
-            />
-            <tbody>
-              {filtered.map((c) => (
-                <TRow
-                  key={c.id}
-                  onClick={() => navigate(`/staff/complaints/${c.id}`)}
-                >
-                  <TCell className="text-xs font-medium text-teal">
-                    {c.id}
-                  </TCell>
-                  <TCell className="max-w-48 truncate font-medium text-ink">
-                    {c.title}
-                  </TCell>
-                  <TCell className="text-xs">{c.category}</TCell>
-                  <TCell className="max-w-36 truncate text-xs">
-                    {c.departmentName || "—"}
-                  </TCell>
-                  <TCell className="max-w-40 truncate text-xs">
-                    {c.location || "—"}
-                  </TCell>
-                  <TCell>
-                    <PriorityBadge priority={c.priority} />
-                  </TCell>
-                  <TCell>
-                    <StatusBadge status={c.status} />
-                  </TCell>
-                  <TCell className="whitespace-nowrap text-xs text-ink-soft">
-                    {formatDate(c.createdAt)}
-                  </TCell>
-                  {(activeView === "unassigned" ||
-                    activeView === "assigned") && (
-                    <TCell align="right">
-                      <div
-                        className="flex items-center justify-end gap-1"
-                        onClick={(e) => e.stopPropagation()}
+          <>
+            <table className="block w-full table-fixed text-left text-xs text-ink-soft @min-[690px]:table">
+              <thead className="hidden bg-cream @min-[690px]:table-header-group">
+                <tr>
+                  <th className="px-4 py-3">Complaint</th>
+                  <th className="w-[22%]">Location</th>
+                  <th className="w-24">Priority</th>
+                  <th className="w-32">Status</th>
+                  <th className="w-20 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="block divide-y divide-line @min-[690px]:table-row-group">
+                {visible.map((c) => (
+                  <tr
+                    key={c.id}
+                    className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-line p-4 hover:bg-cream/60 @min-[690px]:table-row [overflow-wrap:anywhere]"
+                    onClick={(e) => {
+                      if (!e.target.closest("button"))
+                        navigate(
+                          "/staff/complaints/" + encodeURIComponent(c.id),
+                        );
+                    }}
+                  >
+                    <td className="min-w-0 @min-[690px]:p-4">
+                      <button
+                        className="block cursor-pointer text-left"
+                        aria-label={"Open details for " + c.id}
+                        onClick={() =>
+                          navigate(
+                            "/staff/complaints/" + encodeURIComponent(c.id),
+                          )
+                        }
                       >
-                        {activeView === "unassigned" ? (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            loading={claimingId === c.id}
-                            disabled={Boolean(claimingId)}
-                            onClick={() => handleClaim(c)}
-                          >
-                            Claim
-                          </Button>
-                        ) : (
-                          <>
-                            {STATUS_TRANSITIONS[c.status]?.includes(
-                              "IN_PROGRESS",
-                            ) && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openAction(c, "status")}
-                                title="Start work"
-                              >
-                                <Loader2 className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openAction(c, "comment")}
-                              title="Add comment"
-                            >
-                              <Wrench className="h-3.5 w-3.5" />
-                            </Button>
-                            {STATUS_TRANSITIONS[c.status]?.includes(
-                              "RESOLVED",
-                            ) && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openAction(c, "resolve")}
-                                title="Mark resolved"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                              </Button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </TCell>
-                  )}
-                </TRow>
-              ))}
-            </tbody>
-          </TableWrapper>
+                        <span className="inline-block rounded-md bg-teal-soft px-2 py-1 font-mono font-semibold text-teal">
+                          {c.id}
+                        </span>
+                        <span className="my-1 block text-sm font-semibold text-ink hover:underline">
+                          {c.title}
+                        </span>
+                      </button>
+                      <p>
+                        {[c.category, c.departmentName]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      <p>{formatDate(c.createdAt)}</p>
+                      <Deadline complaint={c} rules={data.slaRules} now={now} />
+                    </td>
+                    <td className="col-span-2 row-start-2 pr-3">
+                      {[c.buildingName, c.location]
+                        .filter(Boolean)
+                        .join(" · ") || "Location unavailable"}
+                    </td>
+                    <td className="col-start-1 row-start-3">
+                      <PriorityBadge priority={c.priority} />
+                    </td>
+                    <td className="col-start-2 row-start-3">
+                      <StatusBadge status={c.status} />
+                    </td>
+                    <td className="col-start-2 row-start-1 self-start text-right @min-[690px]:text-center">
+                      {activeView === "unassigned" ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={claimingId === c.id}
+                          disabled={Boolean(claimingId)}
+                          onClick={() => handleClaim(c)}
+                        >
+                          Claim
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={"Actions for " + c.id}
+                          aria-haspopup="dialog"
+                          onClick={() => setMenuId(c.id)}
+                        >
+                          <EllipsisVertical size={17} />
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <DirectoryPagination
+              noun="complaint"
+              total={filtered.length}
+              current={current}
+              pages={pages}
+              size={size}
+              setSize={setSize}
+              setPage={setPage}
+            />
+          </>
         )}
       </Card>
-
-      {/* Priority distribution */}
-      {priorityDistribution &&
-        priorityDistribution.some((p) => p.count > 0) && (
-          <Card>
-            <CardHeader
-              title="Priority Distribution"
-              subtitle="Your assigned complaints by priority"
-            />
-            <CardBody>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {priorityDistribution.map((p) => (
-                  <div
-                    key={p.priority}
-                    className="rounded-lg bg-cream p-3 text-center"
-                  >
-                    <p className="text-2xl font-semibold tabular text-ink">
-                      {p.count}
-                    </p>
-                    <PriorityBadge priority={p.priority} />
-                  </div>
-                ))}
-              </div>
-            </CardBody>
-          </Card>
-        )}
-
+      {target && (
+        <Modal
+          open
+          size="sm"
+          title={"Complaint " + target.id}
+          onClose={() => setMenuId(null)}
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
+              {target.title}
+            </p>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                navigate("/staff/complaints/" + encodeURIComponent(target.id))
+              }
+            >
+              View details
+            </Button>
+            {STATUS_TRANSITIONS[target.status]?.includes("IN_PROGRESS") && (
+              <Button onClick={() => runAction("status")}>Start work</Button>
+            )}
+            {OPEN_STATUSES.includes(target.status) && (
+              <Button variant="secondary" onClick={() => runAction("comment")}>
+                Add comment
+              </Button>
+            )}
+            {STATUS_TRANSITIONS[target.status]?.includes("RESOLVED") && (
+              <Button onClick={() => runAction("resolve")}>
+                Mark resolved
+              </Button>
+            )}
+          </div>
+        </Modal>
+      )}
       {/* Action Modal */}
       <Modal
         open={Boolean(actionComplaint)}

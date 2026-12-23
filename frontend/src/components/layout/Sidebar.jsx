@@ -1,61 +1,41 @@
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard,
   ClipboardList,
-  PlusCircle,
   BarChart3,
   Users,
   Building2,
   Layers3,
   MapPin,
-  Wrench,
   Timer,
   X,
   Bell,
   UserRound,
   Settings,
 } from "lucide-react";
-import { ROLES } from "../../constants";
 import { USE_MOCK_API } from "../../config";
-import { useAuth } from "../../context/AuthContext.jsx";
 import Logo from "./Logo.jsx";
 import cn from "../../utils/cn";
 
-const NAV_BY_ROLE = {
-  [ROLES.STUDENT]: [
-    { to: "/student", label: "Dashboard", icon: LayoutDashboard, end: true },
-    { to: "/student/report", label: "Report Issue", icon: PlusCircle },
-    { to: "/student/complaints", label: "My Complaints", icon: ClipboardList },
-  ],
-  [ROLES.STAFF]: [
-    { to: "/staff", label: "Dashboard", icon: LayoutDashboard, end: true },
-    { to: "/staff/notifications", label: "Notifications", icon: Bell },
-    { to: "/staff/profile", label: "Profile", icon: UserRound },
-    { to: "/staff/settings", label: "Settings", icon: Settings },
-  ],
-  [ROLES.ADMIN]: [
-    { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true },
-    { to: "/admin/analytics", label: "Analytics", icon: BarChart3 },
-    { to: "/admin/complaints", label: "Complaints", icon: ClipboardList },
-    { to: "/admin/users", label: "Users", icon: Users },
-    { to: "/admin/departments", label: "Departments", icon: Building2 },
-    { to: "/admin/categories", label: "Categories", icon: Layers3 },
-    { to: "/admin/locations", label: "Locations", icon: MapPin },
-    { to: "/admin/sla", label: "SLA Rules", icon: Timer },
-    { to: "/admin/notifications", label: "Notifications", icon: Bell },
-    { to: "/admin/profile", label: "Profile", icon: UserRound },
-    { to: "/admin/settings", label: "Settings", icon: Settings },
-  ],
-};
+const adminLinks = [
+  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/admin/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/admin/complaints", label: "Complaints", icon: ClipboardList },
+  { to: "/admin/users", label: "Users", icon: Users },
+  { to: "/admin/departments", label: "Departments", icon: Building2 },
+  { to: "/admin/categories", label: "Categories", icon: Layers3 },
+  { to: "/admin/locations", label: "Locations", icon: MapPin },
+  { to: "/admin/sla", label: "SLA Rules", icon: Timer },
+  { to: "/admin/notifications", label: "Notifications", icon: Bell },
+  { to: "/admin/profile", label: "Profile", icon: UserRound },
+  { to: "/admin/settings", label: "Settings", icon: Settings },
+];
 
 export default function Sidebar({ open, onClose }) {
-  const { user } = useAuth();
-  const location = useLocation();
   const [isDesktop, setIsDesktop] = useState(
     () => window.matchMedia("(min-width: 1024px)").matches,
   );
-  const nav = NAV_BY_ROLE[user?.role] || [];
   const hiddenOnMobile = !isDesktop && !open;
 
   useEffect(() => {
@@ -88,7 +68,7 @@ export default function Sidebar({ open, onClose }) {
         className="flex-1 space-y-1 overflow-y-auto px-3 pb-6 scrollbar-thin"
         aria-label="Main navigation"
       >
-        {nav.map((item) => (
+        {adminLinks.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

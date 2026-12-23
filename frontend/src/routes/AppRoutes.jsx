@@ -82,6 +82,18 @@ export default function AppRoutes() {
         <Route element={<ProtectedRoute roles={[ROLES.STAFF]} />}>
           <Route element={<AppLayout />}>
             <Route path="/staff" element={<StaffDashboard />} />
+            <Route
+              path="/staff/tasks"
+              element={<StaffDashboard view="all" />}
+            />
+            <Route
+              path="/staff/unassigned"
+              element={<StaffDashboard view="unassigned" />}
+            />
+            <Route
+              path="/staff/completed"
+              element={<StaffDashboard view="resolved" />}
+            />
             <Route path="/staff/complaints/:id" element={<ComplaintDetail />} />
             <Route
               path="/staff/notifications"

@@ -32,10 +32,11 @@ export default function ProfileDropdown() {
         className="flex items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-cream-dark cursor-pointer"
         aria-expanded={open}
         aria-haspopup="menu"
+        aria-label="Account menu"
       >
         <Avatar name={user.name} src={user.profilePhoto} size="sm" />
         <div className="hidden text-left sm:block">
-          <p className="text-sm font-medium leading-tight text-ink">
+          <p className="max-w-44 truncate text-sm font-medium leading-tight text-ink">
             {user.name}
           </p>
           <p className="text-[11px] capitalize leading-tight text-ink-soft/70">

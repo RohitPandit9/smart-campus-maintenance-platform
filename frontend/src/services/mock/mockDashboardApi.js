@@ -100,6 +100,7 @@ async function getStaffDashboard() {
       (left, right) => new Date(right.updatedAt) - new Date(left.updatedAt),
     ),
     unassigned,
+    slaRules: db.slaRules,
     priorityDistribution,
   };
 }

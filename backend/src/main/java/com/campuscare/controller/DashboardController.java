@@ -112,6 +112,13 @@ public class DashboardController {
             complaintService.views(assigned),
             "unassigned",
             complaintService.views(unassigned),
+            "slaRules",
+            slaRules.findAll().stream()
+                .map(rule -> map(
+                    "priority", rule.getPriority(),
+                    "acknowledgeHours", rule.getAcknowledgeHours(),
+                    "resolveHours", rule.getResolveHours()))
+                .toList(),
             "priorityDistribution",
             priorityDistribution));
   }
